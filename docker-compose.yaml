@@ -1,0 +1,34 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: tenderdb_hybridsearch_db
+    restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${DB_USER:-tender_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tender_password}
+      POSTGRES_DB: ${DB_NAME:-tenderdb_hybridsearch}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  app:
+    build: .
+    container_name: streamlit_app
+    restart: always
+    ports:
+      - "8501:8501"
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://${DB_USER:-tender_user}:${DB_PASSWORD:-tender_password}@db:5432/${DB_NAME:-tenderdb_hybridsearch}
+      - STACKIT_API_BASE=${STACKIT_API_BASE}
+      - STACKIT_API_KEY=${STACKIT_API_KEY}
+      - STACKIT_LLM_MODEL=${STACKIT_LLM_MODEL}
+      - STACKIT_EMBEDDING_MODEL=${STACKIT_EMBEDDING_MODEL}
+    volumes:
+      - ./data:/app/data  # Synchronisiert lokalen Datenordner mit Container
+      - ./.secrets:/run/secrets:ro
+    depends_on:
+      - db
+
+volumes:
+  postgres_data:

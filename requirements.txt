@@ -1,0 +1,12 @@
+streamlit==1.32.0
+langchain==0.1.20
+langchain-openai==0.1.7
+langchain-community==0.0.38
+langchain-postgres==0.0.5
+psycopg2-binary==2.9.9
+sqlalchemy==2.0.29
+pandas==2.2.1
+openpyxl==3.1.2
+pypdf==4.1.0
+tiktoken==0.7.0
+python-dotenv==1.0.1
