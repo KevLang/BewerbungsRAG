@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from time import time
 from typing import Any
 
@@ -30,13 +31,7 @@ class MammouthClient:
             return base
         return f"{base}/chat/completions"
 
-    def chat(
-        self,
-        messages: list[dict[str, str]],
-        model: str,
-        temperature: float = 0.6,
-        max_tokens: int = 900,
-    ) -> dict:
+    def _post_chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.settings.mammouth_api_key:
             raise RuntimeError("MAMMOUTH_API_KEY is not configured.")
 
@@ -46,12 +41,7 @@ class MammouthClient:
                 "Authorization": f"Bearer {self.settings.mammouth_api_key}",
                 "Content-Type": "application/json",
             },
-            json={
-                "model": model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            },
+            json=payload,
             timeout=self.settings.mammouth_timeout_seconds,
         )
 
@@ -62,18 +52,94 @@ class MammouthClient:
                 error_body = response.text
             raise RuntimeError(f"Mammouth API error ({response.status_code}): {error_body}")
 
-        payload = response.json()
+        return response.json()
+
+    @staticmethod
+    def _extract_text_content(message: dict[str, Any]) -> str:
+        content = message.get("content")
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "text":
+                    text = str(item.get("text") or "").strip()
+                    if text:
+                        parts.append(text)
+            return "\n".join(parts).strip()
+        return ""
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.6,
+        max_tokens: int = 900,
+    ) -> dict:
+        payload = self._post_chat_completion(
+            {
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+        )
         try:
             message = payload["choices"][0]["message"]
         except (KeyError, IndexError, TypeError) as exc:
             raise RuntimeError(f"Unexpected Mammouth response: {payload}") from exc
 
         return {
-            "content": (message.get("content") or "").strip(),
+            "content": self._extract_text_content(message),
             "images": _extract_images(message),
             "usage": payload.get("usage") or {},
             "raw_model": payload.get("model", model),
         }
+
+    def extract_text_from_images(
+        self,
+        image_urls: list[str],
+        source_name: str,
+        model: str | None = None,
+    ) -> str:
+        if not image_urls:
+            return ""
+
+        payload = self._post_chat_completion(
+            {
+                "model": model or self.settings.mammouth_vision_model,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Extrahiere den vollstaendigen lesbaren Text aus diesen Bewerbungsunterlagen. "
+                                    "Nutze OCR, wenn noetig. Gib ausschliesslich den erkannten Text in sinnvoller "
+                                    f"Lesereihenfolge zurueck. Quelle: {source_name}"
+                                ),
+                            },
+                            *({"type": "image_url", "image_url": {"url": image_url}} for image_url in image_urls),
+                        ],
+                    }
+                ],
+                "temperature": 0,
+                "max_tokens": 2200,
+            }
+        )
+
+        try:
+            message = payload["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(f"Unexpected Mammouth vision response: {payload}") from exc
+
+        text_content = self._extract_text_content(message)
+        if not text_content:
+            raise RuntimeError(
+                f"Kein OCR-Text fuer {source_name} extrahiert. Antwort: {json.dumps(payload, ensure_ascii=False)}"
+            )
+        return text_content
 
     def list_public_models(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         now = time()

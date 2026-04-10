@@ -76,7 +76,7 @@ class ChatMessage(Base):
 
     __table_args__ = (Index("ix_chat_messages_session_id", "session_id"),)
 
-    def metadata(self) -> dict:
+    def metadata_dict(self) -> dict:
         if not self.metadata_json:
             return {}
         try:

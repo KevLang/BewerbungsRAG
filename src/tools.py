@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 import json
 import re
 
@@ -19,6 +21,23 @@ _BLOCKED_SQL_PATTERNS = (
     r"/\*",
     r";\s*\S",
 )
+_RRF_K = 60
+_VECTOR_TOP_K = 12
+_FTS_TOP_K = 12
+_FUSED_TOP_K = 10
+
+
+@dataclass
+class RetrievalHit:
+    key: str
+    document_title: str
+    relative_path: str
+    excerpt: str
+    retrieval_kind: str
+    raw_score: float
+    normalized_score: float = 0.0
+    rank: int = 0
+    rrf_score: float = 0.0
 
 
 def _validate_read_only_sql(sql_query: str) -> str | None:
@@ -50,6 +69,194 @@ def _format_rag_results(docs) -> str:
         title = doc.metadata.get("file_title", source)
         lines.append(f"Quelle ({title} | {source}): {doc.page_content}")
     return "\n\n".join(lines)
+
+
+def _normalize_excerpt(text_value: str, limit: int = 360) -> str:
+    compact = " ".join((text_value or "").split())
+    if len(compact) <= limit:
+        return compact
+    return compact[: limit - 3].rstrip() + "..."
+
+
+def _hit_key(relative_path: str, excerpt: str) -> str:
+    normalized_excerpt = excerpt.strip().lower()
+    return f"{relative_path}::{normalized_excerpt}"
+
+
+def _normalize_scores(hits: list[RetrievalHit], higher_is_better: bool = True) -> list[RetrievalHit]:
+    if not hits:
+        return hits
+
+    values = [hit.raw_score for hit in hits]
+    minimum = min(values)
+    maximum = max(values)
+
+    for index, hit in enumerate(hits, start=1):
+        hit.rank = index
+        if maximum == minimum:
+            hit.normalized_score = 1.0
+            continue
+
+        if higher_is_better:
+            hit.normalized_score = (hit.raw_score - minimum) / (maximum - minimum)
+        else:
+            hit.normalized_score = (maximum - hit.raw_score) / (maximum - minimum)
+
+    return hits
+
+
+def _vector_search(query: str) -> list[RetrievalHit]:
+    vectorstore = _get_vectorstore()
+
+    if hasattr(vectorstore, "similarity_search_with_relevance_scores"):
+        rows = vectorstore.similarity_search_with_relevance_scores(query, k=_VECTOR_TOP_K)
+        hits = [
+            RetrievalHit(
+                key=_hit_key(
+                    doc.metadata.get("file_id") or doc.metadata.get("source") or "",
+                    _normalize_excerpt(doc.page_content),
+                ),
+                document_title=doc.metadata.get("file_title") or doc.metadata.get("source") or "RAG-Quelle",
+                relative_path=doc.metadata.get("file_id") or doc.metadata.get("source") or "",
+                excerpt=_normalize_excerpt(doc.page_content),
+                retrieval_kind="vector",
+                raw_score=float(score),
+            )
+            for doc, score in rows
+        ]
+        return _normalize_scores(hits, higher_is_better=True)
+
+    rows = vectorstore.similarity_search_with_score(query, k=_VECTOR_TOP_K)
+    hits = [
+        RetrievalHit(
+            key=_hit_key(
+                doc.metadata.get("file_id") or doc.metadata.get("source") or "",
+                _normalize_excerpt(doc.page_content),
+            ),
+            document_title=doc.metadata.get("file_title") or doc.metadata.get("source") or "RAG-Quelle",
+            relative_path=doc.metadata.get("file_id") or doc.metadata.get("source") or "",
+            excerpt=_normalize_excerpt(doc.page_content),
+            retrieval_kind="vector",
+            raw_score=float(score),
+        )
+        for doc, score in rows
+    ]
+    return _normalize_scores(hits, higher_is_better=False)
+
+
+def _fts_search(query: str) -> list[RetrievalHit]:
+    settings = get_settings()
+    sql = text(
+        """
+        WITH search_query AS (
+            SELECT websearch_to_tsquery('simple', :query) AS ts_query
+        ),
+        chunk_hits AS (
+            SELECT
+                COALESCE(e.cmetadata->>'file_title', e.cmetadata->>'source', 'RAG-Quelle') AS document_title,
+                COALESCE(e.cmetadata->>'file_id', e.cmetadata->>'source', '') AS relative_path,
+                e.document AS excerpt,
+                ts_rank_cd(
+                    to_tsvector('simple', COALESCE(e.document, '')),
+                    search_query.ts_query
+                ) AS rank_score
+            FROM langchain_pg_embedding e
+            JOIN langchain_pg_collection c ON c.uuid = e.collection_id
+            CROSS JOIN search_query
+            WHERE c.name = :collection_name
+              AND to_tsvector('simple', COALESCE(e.document, '')) @@ search_query.ts_query
+        ),
+        structured_hits AS (
+            SELECT
+                dm.title AS document_title,
+                dr.dataset_id AS relative_path,
+                dr.row_data::text AS excerpt,
+                ts_rank_cd(
+                    to_tsvector('simple', COALESCE(dr.row_data::text, '')),
+                    search_query.ts_query
+                ) AS rank_score
+            FROM document_rows dr
+            JOIN document_metadata dm ON dm.id = dr.dataset_id
+            CROSS JOIN search_query
+            WHERE to_tsvector('simple', COALESCE(dr.row_data::text, '')) @@ search_query.ts_query
+        ),
+        combined_hits AS (
+            SELECT document_title, relative_path, excerpt, rank_score, 'fts_chunk' AS retrieval_kind
+            FROM chunk_hits
+            UNION ALL
+            SELECT document_title, relative_path, excerpt, rank_score, 'fts_structured' AS retrieval_kind
+            FROM structured_hits
+        )
+        SELECT document_title, relative_path, excerpt, retrieval_kind, rank_score
+        FROM combined_hits
+        ORDER BY rank_score DESC, document_title ASC
+        LIMIT :limit;
+        """
+    )
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            sql,
+            {
+                "query": query,
+                "collection_name": settings.vector_collection_name,
+                "limit": _FTS_TOP_K,
+            },
+        ).fetchall()
+
+    hits = [
+        RetrievalHit(
+            key=_hit_key(relative_path or "", _normalize_excerpt(excerpt or "")),
+            document_title=document_title or "RAG-Quelle",
+            relative_path=relative_path or "",
+            excerpt=_normalize_excerpt(excerpt or ""),
+            retrieval_kind=retrieval_kind,
+            raw_score=float(rank_score or 0.0),
+        )
+        for document_title, relative_path, excerpt, retrieval_kind, rank_score in rows
+    ]
+    return _normalize_scores(hits, higher_is_better=True)
+
+
+def _fuse_with_rrf(vector_hits: list[RetrievalHit], fts_hits: list[RetrievalHit]) -> list[RetrievalHit]:
+    fused: dict[str, RetrievalHit] = {}
+
+    def merge_hits(hits: list[RetrievalHit], channel: str) -> None:
+        for hit in hits:
+            rrf_component = 1.0 / (_RRF_K + hit.rank)
+            existing = fused.get(hit.key)
+            if existing is None:
+                fused[hit.key] = RetrievalHit(
+                    key=hit.key,
+                    document_title=hit.document_title,
+                    relative_path=hit.relative_path,
+                    excerpt=hit.excerpt,
+                    retrieval_kind=channel,
+                    raw_score=hit.raw_score,
+                    normalized_score=hit.normalized_score,
+                    rank=hit.rank,
+                    rrf_score=rrf_component,
+                )
+                continue
+
+            existing.rrf_score += rrf_component
+            existing.normalized_score = max(existing.normalized_score, hit.normalized_score)
+            existing.raw_score = max(existing.raw_score, hit.raw_score)
+            if channel not in existing.retrieval_kind.split("+"):
+                existing.retrieval_kind = f"{existing.retrieval_kind}+{channel}"
+
+    merge_hits(vector_hits, "vector")
+    merge_hits(fts_hits, "fts")
+
+    return sorted(
+        fused.values(),
+        key=lambda hit: (hit.rrf_score, hit.normalized_score, hit.raw_score),
+        reverse=True,
+    )
+
+
+def _serialize_hits(hits: list[RetrievalHit]) -> list[dict]:
+    return [asdict(hit) for hit in hits]
 
 
 def _get_vectorstore() -> PGVector:
@@ -125,48 +332,48 @@ def search_knowledge_base(query: str) -> str:
 @tool
 def hybrid_search(query: str) -> str:
     """
-    Fuehrt eine hybride Suche aus:
-    1) Semantische Suche im Vektorindex
-    2) Direkte SQL-Textsuche in strukturierten Zeilen
+    Fuehrt eine hybride Suche mit parallelem Retrieval aus:
+    1) Vektor-Retrieval ueber den Embedding-Index
+    2) PostgreSQL Full-Text Search via websearch_to_tsquery
+    3) Reciprocal Rank Fusion (RRF, k=60)
+
+    Die Rueckgabe ist JSON mit den Einzelresultaten, der fusionierten Kontextliste
+    und vorbereiteten Top-10-Kandidaten fuer optionales Re-Ranking.
     """
-    rag_part = ""
-    sql_part = ""
-
     try:
-        rag_docs = _get_vectorstore().similarity_search(query, k=4)
-        rag_part = _format_rag_results(rag_docs)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            vector_future = executor.submit(_vector_search, query)
+            fts_future = executor.submit(_fts_search, query)
+            vector_hits = vector_future.result()
+            fts_hits = fts_future.result()
     except Exception as exc:
-        rag_part = f"RAG-Fehler: {exc}"
+        return json.dumps(
+            {
+                "query": query,
+                "error": f"Hybrid Search Fehler: {exc}",
+                "vector_results": [],
+                "fts_results": [],
+                "reranker_candidates": [],
+                "context": [],
+            },
+            ensure_ascii=False,
+        )
 
-    try:
-        like_pattern = f"%{query}%"
-        with engine.connect() as conn:
-            rows = conn.execute(
-                text(
-                    "SELECT dataset_id, row_data "
-                    "FROM document_rows "
-                    "WHERE row_data::text ILIKE :pattern "
-                    "LIMIT 6;"
-                ),
-                {"pattern": like_pattern},
-            ).fetchall()
+    fused_hits = _fuse_with_rrf(vector_hits, fts_hits)
+    top_hits = fused_hits[:_FUSED_TOP_K]
 
-        if rows:
-            sql_part = "\n\n".join(f"Datensatz ({dataset_id}): {row_data}" for dataset_id, row_data in rows)
-        else:
-            sql_part = "Keine direkten SQL-Treffer in strukturierten Daten."
-    except Exception as exc:
-        sql_part = f"SQL-Fehler: {exc}"
-
-    if not rag_part and not sql_part:
-        return "Keine relevanten Ergebnisse in RAG oder SQL gefunden."
-
-    return (
-        "[HYBRID: RAG]\n"
-        f"{rag_part if rag_part else 'Keine RAG-Treffer.'}\n\n"
-        "[HYBRID: SQL]\n"
-        f"{sql_part if sql_part else 'Keine SQL-Treffer.'}"
-    )
+    payload = {
+        "query": query,
+        "fusion": {
+            "algorithm": "reciprocal_rank_fusion",
+            "k": _RRF_K,
+        },
+        "vector_results": _serialize_hits(vector_hits),
+        "fts_results": _serialize_hits(fts_hits),
+        "reranker_candidates": _serialize_hits(top_hits),
+        "context": _serialize_hits(top_hits),
+    }
+    return json.dumps(payload, ensure_ascii=False)
 
 
 @tool

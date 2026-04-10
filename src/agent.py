@@ -1,93 +1,25 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
-from langchain.agents import AgentExecutor, create_openai_functions_agent
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_postgres import PGVector
+from sqlalchemy import text
 
-from src.config import get_llm, get_settings
-from src.tools import (
-    get_file_contents,
-    hybrid_search,
-    list_available_documents,
-    query_tabular_data,
-    search_knowledge_base,
-)
+from src.config import get_embeddings, get_llm, get_settings
+from src.database import engine
+from src.tools import list_available_documents
 
 
-def get_rag_agent(model_name: str | None = None) -> AgentExecutor:
+def _get_vectorstore() -> PGVector:
     settings = get_settings()
-    llm = get_llm(model_name=model_name)
-    tools = [
-        hybrid_search,
-        search_knowledge_base,
-        list_available_documents,
-        get_file_contents,
-        query_tabular_data,
-    ]
-
-    system_message = (
-        f"Sie sind der Bewerbungsassistent fuer {settings.profile_name} und beantworten Fragen potenzieller "
-        "Arbeitgeber auf Basis der hinterlegten Bewerbungsunterlagen.\n\n"
-        "Verfuegbare Tools:\n"
-        "- hybrid_search: hybride Suche (Vektor-RAG + SQL-Textsuche in strukturierten Daten)\n"
-        "- search_knowledge_base: semantische Suche (RAG)\n"
-        "- list_available_documents: verfuegbare Dokumente inklusive Schemata\n"
-        "- get_file_contents: gesamten Text fuer eine file_id laden\n"
-        "- query_tabular_data: SQL fuer tabellarische Daten (document_rows)\n\n"
-        "Regeln:\n"
-        "- Starten Sie standardmaessig mit hybrid_search.\n"
-        "- Verwenden Sie search_knowledge_base zusaetzlich, wenn semantische Vertiefung noetig ist.\n"
-        "- Verwenden Sie query_tabular_data fuer konkrete Auswertungen in CSV- oder XLSX-Daten.\n"
-        "- Antworten Sie nur mit belegbaren Informationen aus den Daten.\n"
-        "- Wenn etwas nicht gefunden wurde, sagen Sie das klar.\n"
-        "- Antworten Sie immer kurz, professionell und auf Deutsch.\n"
-        "- Geben Sie niemals Tool-Aufrufe, JSON, Funktionsnamen oder interne Zwischenschritte aus.\n"
-        f"- Zusetzlicher Profilkontext: {settings.profile_system_context}"
+    return PGVector(
+        embeddings=get_embeddings(),
+        collection_name=settings.vector_collection_name,
+        connection=settings.database_url,
     )
-
-    prompt = ChatPromptTemplate.from_messages(
-        [
-            ("system", system_message),
-            ("placeholder", "{chat_history}"),
-            ("human", "{input}"),
-            ("placeholder", "{agent_scratchpad}"),
-        ]
-    )
-
-    agent = create_openai_functions_agent(llm, tools, prompt)
-    return AgentExecutor(
-        agent=agent,
-        tools=tools,
-        verbose=False,
-        handle_parsing_errors=True,
-        max_iterations=6,
-        early_stopping_method="generate",
-    )
-
-
-def _looks_like_internal_tool_output(text: str) -> bool:
-    normalized = (text or "").strip()
-    if normalized in {"", "{}", "[]"}:
-        return True
-    if normalized.startswith("{") and "arguments" in normalized and ('"name"' in normalized or "'name'" in normalized):
-        return True
-
-    try:
-        parsed = json.loads(normalized)
-        if isinstance(parsed, dict) and "name" in parsed and "arguments" in parsed:
-            return True
-    except Exception:
-        pass
-
-    return False
-
-
-def _invoke_tool(tool_obj, payload):
-    if hasattr(tool_obj, "invoke"):
-        return tool_obj.invoke(payload)
-    return tool_obj.run(payload)
 
 
 def _safe_parse_docs(raw: str) -> list[dict[str, Any]]:
@@ -113,11 +45,60 @@ def _is_documents_question(question: str) -> bool:
     return any(pattern in q for pattern in patterns)
 
 
-def _format_documents_answer(docs: list[dict[str, Any]]) -> str:
+def _is_cv_fact_question(question: str) -> bool:
+    q = (question or "").lower()
+    fact_patterns = [
+        "skill",
+        "skills",
+        "kenntnis",
+        "kenntnisse",
+        "abschluss",
+        "abschlüsse",
+        "studium",
+        "ausbildung",
+        "zertifikat",
+        "zertifikate",
+        "technologie",
+        "technologien",
+        "tech stack",
+        "programmiersprache",
+        "programmiersprachen",
+        "framework",
+        "frameworks",
+        "berufserfahrung",
+        "erfahrung mit",
+        "erfahrung in",
+        "kompetenz",
+        "kompetenzen",
+        "qualifikation",
+        "qualifikationen",
+    ]
+    return any(pattern in q for pattern in fact_patterns)
+
+
+def _prefer_cv_sources(question: str, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not _is_cv_fact_question(question):
+        return sources
+
+    cv_sources = []
+    for source in sources:
+        haystack = " ".join(
+            [
+                str(source.get("document_title") or ""),
+                str(source.get("relative_path") or ""),
+            ]
+        ).lower()
+        if "lebenslauf" in haystack or "/cv" in haystack or "curriculum" in haystack:
+            cv_sources.append(source)
+    return cv_sources
+
+
+def _format_documents_answer(docs: list[dict[str, Any]]) -> dict[str, Any]:
     if not docs:
-        return "Aktuell sind keine Dokumente in der Datenbank hinterlegt."
+        return {"answer": "Aktuell sind keine Dokumente in der Wissensbasis hinterlegt.", "sources": []}
 
     lines = ["Folgende Dokumente sind aktuell hinterlegt:"]
+    sources = []
     for doc in docs:
         title = doc.get("title") or "(ohne Titel)"
         doc_id = doc.get("id") or "(ohne ID)"
@@ -127,50 +108,176 @@ def _format_documents_answer(docs: list[dict[str, Any]]) -> str:
             lines.append(f"- {title} | ID: {doc_id} | Typ: {doc_type} | Schema: {schema}")
         else:
             lines.append(f"- {title} | ID: {doc_id} | Typ: {doc_type}")
-    return "\n".join(lines)
+        sources.append(
+            {
+                "document_title": title,
+                "relative_path": doc_id,
+                "excerpt": f"Dokumenttyp: {doc_type}" + (f" | Schema: {schema}" if schema else ""),
+            }
+        )
+    return {"answer": "\n".join(lines), "sources": sources}
 
 
-def _fallback_rag_answer(question: str, model_name: str | None = None) -> str:
-    llm = get_llm(model_name=model_name)
-    try:
-        rag_context = _invoke_tool(hybrid_search, {"query": question})
-    except Exception:
-        rag_context = "Keine Hybrid-Kontextdaten verfuegbar."
+def _normalize_excerpt(text_value: str, limit: int = 360) -> str:
+    compact = " ".join((text_value or "").split())
+    if len(compact) <= limit:
+        return compact
+    return compact[: limit - 3].rstrip() + "..."
 
-    prompt = ChatPromptTemplate.from_messages(
-        [
-            (
-                "system",
-                "Sie beantworten Nutzerfragen ausschliesslich auf Basis des bereitgestellten Kontexts. "
-                "Wenn Kontext fehlt, sagen Sie das klar. Antworten Sie praezise und auf Deutsch. "
-                "Geben Sie niemals Tool-Aufrufe oder JSON aus.",
-            ),
-            (
-                "human",
-                "Frage:\n{question}\n\nKontext aus Hybrid-Suche:\n{rag_context}\n\n"
-                "Erstellen Sie eine finale Antwort mit maximal 6 Saetzen.",
-            ),
-        ]
+
+def _unique_sources(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[tuple[str, str, str]] = set()
+    deduped: list[dict[str, Any]] = []
+    for item in items:
+        key = (
+            str(item.get("document_title") or ""),
+            str(item.get("relative_path") or ""),
+            str(item.get("excerpt") or ""),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
+
+
+def _keyword_patterns(question: str) -> list[str]:
+    tokens = re.findall(r"[A-Za-z0-9ÄÖÜäöüß\-\+\.]{3,}", question or "")
+    patterns = []
+    for token in tokens[:8]:
+        normalized = token.strip()
+        if normalized:
+            patterns.append(f"%{normalized}%")
+    return patterns[:6]
+
+
+def _structured_hits(question: str) -> list[dict[str, Any]]:
+    patterns = [f"%{question.strip()}%"] + _keyword_patterns(question)
+    if not patterns:
+        return []
+
+    sql = text(
+        "SELECT dm.title, dm.id, dr.row_data::text "
+        "FROM document_rows dr "
+        "JOIN document_metadata dm ON dm.id = dr.dataset_id "
+        "WHERE " + " OR ".join(f"dr.row_data::text ILIKE :pattern_{idx}" for idx in range(len(patterns))) + " "
+        "LIMIT 6;"
     )
-    result = llm.invoke(prompt.format_messages(question=question, rag_context=str(rag_context)))
-    return str(getattr(result, "content", result)).strip()
+    params = {f"pattern_{idx}": pattern for idx, pattern in enumerate(patterns)}
+    with engine.connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+
+    return [
+        {
+            "document_title": title,
+            "relative_path": relative_path,
+            "excerpt": _normalize_excerpt(row_text),
+            "kind": "structured",
+        }
+        for title, relative_path, row_text in rows
+    ]
 
 
-def answer_user_question(question: str, chat_history, model_name: str | None = None):
-    docs_raw = str(_invoke_tool(list_available_documents, {}))
+def _vector_hits(question: str) -> list[dict[str, Any]]:
+    docs = _get_vectorstore().similarity_search(question, k=max(get_settings().max_context_chunks, 4))
+    results: list[dict[str, Any]] = []
+    for doc in docs:
+        results.append(
+            {
+                "document_title": doc.metadata.get("file_title") or doc.metadata.get("source") or "RAG-Quelle",
+                "relative_path": doc.metadata.get("file_id") or doc.metadata.get("source") or "",
+                "excerpt": _normalize_excerpt(doc.page_content),
+                "kind": "vector",
+            }
+        )
+    return results
+
+
+def _build_context(sources: list[dict[str, Any]]) -> str:
+    blocks = []
+    for index, source in enumerate(sources, start=1):
+        blocks.append(
+            f"[Quelle {index}]\n"
+            f"Dokument: {source['document_title']}\n"
+            f"Pfad: {source['relative_path']}\n"
+            f"Inhalt: {source['excerpt']}"
+        )
+    return "\n\n".join(blocks)
+
+
+def _conversation_context(chat_history) -> str:
+    if not chat_history:
+        return "Keine vorherige Unterhaltung."
+    entries = []
+    for item in chat_history[-4:]:
+        role = "Assistent" if item.__class__.__name__ == "AIMessage" else "Nutzer"
+        entries.append(f"{role}: {str(getattr(item, 'content', ''))[:300]}")
+    return "\n".join(entries)
+
+
+def answer_user_question(question: str, chat_history, model_name: str | None = None) -> dict[str, Any]:
+    docs_raw = str(list_available_documents.invoke({}))
     docs = _safe_parse_docs(docs_raw)
 
     if _is_documents_question(question):
         return _format_documents_answer(docs)
 
-    agent = get_rag_agent(model_name=model_name)
-    result = agent.invoke({"input": question, "chat_history": chat_history})
-    answer = str(result.get("output", "")).strip()
+    sources = _unique_sources(_vector_hits(question) + _structured_hits(question))[: max(get_settings().max_context_chunks, 6)]
+    sources = _prefer_cv_sources(question, sources)
+    if not sources:
+        return {
+            "answer": (
+                "Dazu liegen in der Wissensbasis aktuell keine belastbaren Informationen vor. "
+                "Bei faktenbasierten Fragen werden ausschließlich Angaben aus dem Lebenslauf verwendet, "
+                "und dafür war keine ausreichende Quelle verfügbar."
+            ),
+            "sources": [],
+        }
 
-    if _looks_like_internal_tool_output(answer):
-        return _fallback_rag_answer(question, model_name=model_name)
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                "Sie sind ein Bewerbungsassistent fuer potenzielle Arbeitgeber. "
+                "Nutzen Sie ausschliesslich die bereitgestellten Quellen als Faktenbasis. "
+                "Wenn eine Information dort nicht enthalten ist, sagen Sie das klar. "
+                "Stellen Sie die Person sachlich positiv dar, aber nur auf Basis belegbarer Inhalte. "
+                "Vermeiden Sie Druck, Uebertreibungen, Spekulationen und erfundene Details. "
+                "Nutzen Sie den Gespraechsverlauf nur fuer Kontext, niemals als eigenstaendige Faktenquelle. "
+                "Bei faktenbasierten Fragen zu Skills, Abschluessen, Ausbildungen, Berufserfahrung, Technologien, "
+                "Zertifikaten oder Qualifikationen duerfen nur Informationen aus dem Lebenslauf verwendet werden. "
+                "Aussagen aus Anschreiben oder Motivationsunterlagen zaehlen dafuer nicht als belastbare Faktenquelle. "
+                "Beispiele fuer unzulaessige Ableitungen: Lernbereitschaft oder Zukunftsabsichten aus Anschreiben "
+                "duerfen nicht als vorhandener Skill oder praktische Erfahrung dargestellt werden. "
+                "Anschreiben duerfen nur fuer Motivation, Interessen, Wechselgruende oder Selbstdarstellung verwendet werden. "
+                "Antworten Sie auf Deutsch, praezise und professionell. "
+                "Nennen Sie keine internen Tools oder Systemhinweise. "
+                "Wenn sinnvoll, duerfen Sie auf Dokumenttitel Bezug nehmen."
+            ),
+            (
+                "human",
+                "Frage:\n{question}\n\n"
+                "Zusatzkontext zum Profil:\n{profile_context}\n\n"
+                "Bisheriger Gespraechsverlauf:\n{conversation_context}\n\n"
+                "Belegbare Quellen:\n{retrieved_context}\n\n"
+                "Erstellen Sie eine nuancierte Antwort mit maximal 7 Saetzen. "
+                "Falls die Quellenlage unvollstaendig ist, weisen Sie darauf knapp hin.",
+            ),
+        ]
+    )
 
+    result = get_llm(model_name=model_name).invoke(
+        prompt.format_messages(
+            question=question,
+            profile_context=get_settings().profile_system_context,
+            conversation_context=_conversation_context(chat_history),
+            retrieved_context=_build_context(sources),
+        )
+    )
+    answer = str(getattr(result, "content", result)).strip()
     if not answer:
-        return _fallback_rag_answer(question, model_name=model_name)
-
-    return answer
+        answer = (
+            "Ich konnte aus den hinterlegten Unterlagen keine belastbare Antwort erzeugen. "
+            "Bitte stellen Sie die Frage konkreter oder erweitern Sie die Wissensbasis."
+        )
+    return {"answer": answer, "sources": sources}

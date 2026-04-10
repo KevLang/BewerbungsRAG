@@ -33,6 +33,12 @@ export const api = {
   health: () => request("/api/health"),
   documents: () => request("/api/documents"),
   models: () => request("/api/models"),
+  adminUsers: () => request("/api/admin/users"),
+  createUser: (username, password, role, displayName) =>
+    request("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify({ username, password, role, display_name: displayName }),
+    }),
   sessions: () => request("/api/sessions"),
   session: (sessionId) => request(`/api/sessions/${sessionId}`),
   createSession: (title, chatMode, selectedModel) =>

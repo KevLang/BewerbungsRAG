@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.config import get_settings
+from src.database import get_state, set_state
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,7 @@ class AuthUser:
     display_name: str
     password_hash: str
     role: str
+    managed: bool = False
 
 
 def _hash_password(raw_password: str | None, raw_hash: str | None) -> str:
@@ -37,6 +39,7 @@ def load_users() -> dict[str, AuthUser]:
                 display_name=item.get("display_name", username).strip(),
                 password_hash=_hash_password(item.get("password"), item.get("password_hash")),
                 role=item.get("role", "owner").strip().lower(),
+                managed=False,
             )
         if users:
             return users
@@ -47,6 +50,7 @@ def load_users() -> dict[str, AuthUser]:
             display_name=settings.auth_username,
             password_hash=_hash_password(settings.auth_password, settings.auth_password_hash),
             role="owner",
+            managed=False,
         )
     }
 
@@ -56,6 +60,21 @@ def load_users() -> dict[str, AuthUser]:
             display_name=settings.employer_username,
             password_hash=_hash_password(settings.employer_password, settings.employer_password_hash),
             role="employer",
+            managed=False,
+        )
+
+    managed_state = get_state("managed_auth_users") or {"users": []}
+    for item in managed_state.get("users", []):
+        username = str(item.get("username") or "").strip()
+        password_hash = str(item.get("password_hash") or "").strip()
+        if not username or not password_hash:
+            continue
+        users[username] = AuthUser(
+            username=username,
+            display_name=str(item.get("display_name") or username).strip(),
+            password_hash=password_hash,
+            role=str(item.get("role") or "employer").strip().lower(),
+            managed=True,
         )
 
     return users
@@ -82,4 +101,48 @@ def serialize_user(user: AuthUser) -> dict:
         "username": user.username,
         "display_name": user.display_name,
         "role": user.role,
+        "managed": user.managed,
+    }
+
+
+def list_managed_users() -> list[dict]:
+    users = load_users()
+    result = []
+    for user in sorted(users.values(), key=lambda item: (item.role, item.username.lower())):
+        result.append(serialize_user(user))
+    return result
+
+
+def create_managed_user(username: str, password: str, role: str = "employer", display_name: str | None = None) -> dict:
+    normalized_username = username.strip()
+    normalized_role = role.strip().lower()
+    normalized_display_name = (display_name or normalized_username).strip()
+
+    if not normalized_username:
+        raise ValueError("Benutzername darf nicht leer sein.")
+    if len(password or "") < 8:
+        raise ValueError("Passwort muss mindestens 8 Zeichen lang sein.")
+    if normalized_role not in {"owner", "employer"}:
+        raise ValueError("Rolle muss owner oder employer sein.")
+
+    users = load_users()
+    if normalized_username in users:
+        raise ValueError("Benutzername existiert bereits.")
+
+    managed_state = get_state("managed_auth_users") or {"users": []}
+    managed_users = list(managed_state.get("users", []))
+    managed_users.append(
+        {
+            "username": normalized_username,
+            "display_name": normalized_display_name,
+            "password_hash": generate_password_hash(password),
+            "role": normalized_role,
+        }
+    )
+    set_state("managed_auth_users", {"users": managed_users})
+    return {
+        "username": normalized_username,
+        "display_name": normalized_display_name,
+        "role": normalized_role,
+        "managed": True,
     }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from collections import Counter
 from uuid import uuid4
 
 from src.agent import answer_user_question
@@ -21,7 +22,7 @@ def _serialize_message(message: ChatMessage) -> dict:
         "id": message.id,
         "role": message.role,
         "content": message.content,
-        "metadata": message.metadata(),
+        "metadata": message.metadata_dict(),
         "created_at": message.created_at.isoformat() if message.created_at else None,
     }
 
@@ -111,6 +112,64 @@ def _direct_chat_messages(session_id: str) -> list[dict[str, str]]:
     return messages
 
 
+def _source_bucket_name(source: dict) -> str:
+    haystack = " ".join(
+        [
+            str(source.get("document_title") or ""),
+            str(source.get("relative_path") or ""),
+        ]
+    ).lower()
+
+    if "lebenslauf" in haystack or "cv" in haystack:
+        return "Lebenslauf"
+    if "anschreiben" in haystack:
+        return "vergangenen Anschreiben"
+    if "zeugnis" in haystack:
+        return "Zeugnissen"
+    if "projekt" in haystack:
+        return "Projektunterlagen"
+    return "weiteren Unterlagen"
+
+
+def _format_bucket(bucket: str, count: int) -> str:
+    if bucket == "Lebenslauf":
+        return "dem Lebenslauf"
+    if bucket == "vergangenen Anschreiben":
+        if count <= 1:
+            return "einem vergangenen Anschreiben"
+        return f"{count} vergangenen Anschreiben"
+    if bucket == "Zeugnissen":
+        if count <= 1:
+            return "einem Zeugnis"
+        return f"{count} Zeugnissen"
+    if bucket == "Projektunterlagen":
+        if count <= 1:
+            return "einer Projektunterlage"
+        return f"{count} Projektunterlagen"
+    if count <= 1:
+        return "einer weiteren Unterlage"
+    return f"{count} weiteren Unterlagen"
+
+
+def _summarize_sources_for_employer(sources: list[dict]) -> str:
+    if not sources:
+        return "Zu dieser Antwort lagen keine belastbaren Quellen aus der Wissensbasis vor."
+
+    buckets = Counter(_source_bucket_name(source) for source in sources)
+    ordered = []
+    for bucket in ["Lebenslauf", "vergangenen Anschreiben", "Projektunterlagen", "Zeugnissen", "weiteren Unterlagen"]:
+        if bucket in buckets:
+            ordered.append(_format_bucket(bucket, buckets[bucket]))
+
+    if not ordered:
+        return "Diese Information wurde aus vorhandenen Bewerbungsunterlagen entnommen."
+    if len(ordered) == 1:
+        return f"Diese Information wurde aus {ordered[0]} entnommen."
+    if len(ordered) == 2:
+        return f"Diese Information wurde aus {ordered[0]} sowie {ordered[1]} entnommen."
+    return f"Diese Information wurde aus {', '.join(ordered[:-1])} sowie {ordered[-1]} entnommen."
+
+
 def ask_question(
     user: AuthUser,
     question: str,
@@ -152,8 +211,16 @@ def ask_question(
 
     if model_spec.mode == "rag":
         chat_history = get_chat_history(session_id)
-        answer = answer_user_question(trimmed_question, chat_history, model_name=model_spec.id)
-        metadata = {"sources": [], "mode": "rag", "model": model_spec.id, "images": []}
+        rag_result = answer_user_question(trimmed_question, chat_history, model_name=model_spec.id)
+        answer = rag_result["answer"]
+        sources = rag_result.get("sources", [])
+        metadata = {
+            "sources": sources,
+            "source_summary": _summarize_sources_for_employer(sources) if user.role == "employer" else "",
+            "mode": "rag",
+            "model": model_spec.id,
+            "images": [],
+        }
     else:
         messages = _direct_chat_messages(session_id)
         client = MammouthClient()

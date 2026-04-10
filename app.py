@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from functools import wraps
+from pathlib import Path
+from uuid import uuid4
 
-from flask import Flask, jsonify, request, send_from_directory, session
+from flask import Flask, jsonify, request, send_file, send_from_directory, session
 from flask_cors import CORS
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from src.auth import AuthUser, authenticate, get_user, serialize_user
+from src.auth import AuthUser, authenticate, create_managed_user, get_user, list_managed_users, serialize_user
 from src.chat import ask_question, create_session, get_messages, get_session, list_sessions
 from src.config import get_settings
 from src.database import get_state, init_db, list_documents
@@ -14,6 +16,7 @@ from src.ingestion import ensure_index_ready, run_batch_ingestion
 from src.model_catalog import list_models_for_user, resolve_model_for_user
 
 settings = get_settings()
+APP_BOOT_ID = uuid4().hex
 
 app = Flask(
     __name__,
@@ -35,7 +38,26 @@ if settings.auto_reindex_on_startup:
     ensure_index_ready(force=True)
 
 
+def _profile_image_path() -> Path | None:
+    candidates = []
+    for pattern in ("*bewerbungsfoto*", "*profil*", "*portrait*", "*foto*"):
+        candidates.extend(settings.data_dir.glob(pattern + ".png"))
+        candidates.extend(settings.data_dir.glob(pattern + ".jpg"))
+        candidates.extend(settings.data_dir.glob(pattern + ".jpeg"))
+        candidates.extend(settings.data_dir.glob(pattern + ".webp"))
+    if candidates:
+        return sorted(candidates)[0]
+
+    generic = []
+    for suffix in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
+        generic.extend(settings.data_dir.glob(suffix))
+    return sorted(generic)[0] if generic else None
+
+
 def _current_user():
+    if session.get("boot_id") != APP_BOOT_ID:
+        session.clear()
+        return None
     return get_user(session.get("username"))
 
 
@@ -70,6 +92,7 @@ def health():
             "status": "ok",
             "profile_name": settings.profile_name,
             "profile_tagline": settings.profile_tagline,
+            "profile_image_url": "/media/profile-image" if _profile_image_path() else None,
             "default_mode": settings.owner_default_mode,
             "rag_chat_model": settings.rag_chat_model,
             "documents_index": get_state("documents_index"),
@@ -98,6 +121,7 @@ def login():
 
     session.clear()
     session["username"] = user.username
+    session["boot_id"] = APP_BOOT_ID
     return jsonify({"user": serialize_user(user)})
 
 
@@ -118,11 +142,21 @@ def auth_me():
             "user": serialize_user(user),
             "profile_name": settings.profile_name,
             "profile_tagline": settings.profile_tagline,
+            "profile_image_url": "/media/profile-image" if _profile_image_path() else None,
             "models": list_models_for_user(user),
+            "managed_users": list_managed_users() if user.role == "owner" else [],
             "default_mode": "rag" if user.role == "employer" else settings.owner_default_mode,
             "default_model": settings.rag_chat_model if user.role == "employer" else settings.owner_default_model,
         }
     )
+
+
+@app.get("/media/profile-image")
+def profile_image():
+    image_path = _profile_image_path()
+    if not image_path or not image_path.exists():
+        return jsonify({"error": "Profile image not found."}), 404
+    return send_file(image_path)
 
 
 @app.get("/api/documents")
@@ -207,6 +241,27 @@ def models(user: AuthUser):
 @owner_required
 def admin_reindex(user):
     return jsonify(run_batch_ingestion())
+
+
+@app.get("/api/admin/users")
+@owner_required
+def admin_users(user):
+    return jsonify({"users": list_managed_users()})
+
+
+@app.post("/api/admin/users")
+@owner_required
+def admin_create_user(user):
+    payload = request.get_json(silent=True) or {}
+    username = payload.get("username") or ""
+    password = payload.get("password") or ""
+    display_name = payload.get("display_name") or ""
+    role = payload.get("role") or "employer"
+    try:
+        created = create_managed_user(username=username, password=password, role=role, display_name=display_name)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"user": created, "users": list_managed_users()}), 201
 
 
 @app.route("/", defaults={"path": ""})

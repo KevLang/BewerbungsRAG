@@ -42,6 +42,7 @@ class Settings:
     mammouth_public_models_url: str
     mammouth_api_key: str
     mammouth_model: str
+    mammouth_vision_model: str
     mammouth_embedding_model: str
     embedding_api_base: str
     embedding_api_key: str
@@ -98,6 +99,7 @@ def get_settings() -> Settings:
         mammouth_public_models_url=_get_str("MAMMOUTH_PUBLIC_MODELS_URL", "https://api.mammouth.ai/public/models"),
         mammouth_api_key=mammouth_api_key,
         mammouth_model=_get_str("MAMMOUTH_MODEL", "gpt-4.1-mini"),
+        mammouth_vision_model=_get_str("MAMMOUTH_VISION_MODEL", _get_str("MAMMOUTH_MODEL", "gpt-4.1-mini")),
         mammouth_embedding_model=mammouth_embedding_model,
         embedding_api_base=embedding_api_base,
         embedding_api_key=embedding_api_key,
@@ -128,7 +130,7 @@ def get_settings() -> Settings:
         cors_origins=_get_list("CORS_ORIGINS"),
         allowed_extensions=tuple(
             ext.strip().lower()
-            for ext in os.getenv("ALLOWED_EXTENSIONS", "pdf,txt,md,docx,csv,xlsx").split(",")
+            for ext in os.getenv("ALLOWED_EXTENSIONS", "pdf,txt,md,docx,csv,xlsx,png,jpg,jpeg,webp").split(",")
             if ext.strip()
         ),
     )

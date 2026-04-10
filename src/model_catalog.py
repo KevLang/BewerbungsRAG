@@ -14,6 +14,8 @@ class ModelSpec:
     label: str
     mode: str
     description: str
+    family: str = "balanced"
+    sort_order: int = 50
     owner_access: bool = True
     employer_access: bool = False
 
@@ -26,6 +28,8 @@ def _default_catalog() -> list[ModelSpec]:
             label=f"{settings.owner_default_model} (Owner Default)",
             mode="chat",
             description="Freier Mammouth-Chat fuer den Owner.",
+            family="flagship",
+            sort_order=10,
             owner_access=True,
             employer_access=False,
         ),
@@ -34,6 +38,8 @@ def _default_catalog() -> list[ModelSpec]:
             label=f"{settings.rag_chat_model} (RAG)",
             mode="rag",
             description="RAG-gestuetztes Modell fuer Bewerbungsunterlagen.",
+            family="rag",
+            sort_order=5,
             owner_access=True,
             employer_access=True,
         ),
@@ -53,6 +59,8 @@ def _custom_catalog() -> list[ModelSpec]:
                 label=item.get("label", item["id"]).strip(),
                 mode=item.get("mode", "chat").strip(),
                 description=item.get("description", "").strip(),
+                family=item.get("family", "balanced").strip(),
+                sort_order=int(item.get("sort_order", 50)),
                 owner_access=bool(item.get("owner_access", True)),
                 employer_access=bool(item.get("employer_access", False)),
             )
@@ -78,6 +86,28 @@ def _infer_mode(item: dict) -> str:
     return "chat"
 
 
+def _infer_family(item: dict, mode: str, model_id: str, rag_model: str) -> tuple[str, int]:
+    lowered = model_id.lower()
+    modalities = item.get("modalities") or item.get("capabilities") or item.get("types") or []
+    if isinstance(modalities, str):
+        modalities = [modalities]
+    modal_tokens = {str(value).strip().lower() for value in modalities}
+
+    if model_id == rag_model or mode == "rag":
+        return "rag", 5
+    if mode == "image":
+        return "image", 90
+    if {"vision", "multimodal"} & modal_tokens or any(token in lowered for token in ["vision", "omni", "vl"]):
+        return "vision", 40
+    if any(token in lowered for token in ["opus", "ultra", "pro", "max", "large", "sonnet", "gpt-4", "4.1"]):
+        return "flagship", 10
+    if any(token in lowered for token in ["mini", "flash", "medium", "turbo"]):
+        return "balanced", 20
+    if any(token in lowered for token in ["nano", "small", "tiny", "lite", "haiku"]):
+        return "efficient", 30
+    return "balanced", 25
+
+
 def _dynamic_catalog() -> list[ModelSpec]:
     settings = get_settings()
     try:
@@ -91,6 +121,7 @@ def _dynamic_catalog() -> list[ModelSpec]:
         if not model_id:
             continue
         mode = _infer_mode(item)
+        family, sort_order = _infer_family(item, mode, model_id, settings.rag_chat_model)
         label = str(item.get("label") or item.get("name") or model_id).strip()
         description = str(item.get("description") or item.get("owned_by") or "Dynamisch von Mammouth geladen.").strip()
         employer_access = model_id == settings.rag_chat_model and mode == "chat"
@@ -100,6 +131,8 @@ def _dynamic_catalog() -> list[ModelSpec]:
                 label=label,
                 mode="rag" if employer_access else mode,
                 description=description,
+                family="rag" if employer_access else family,
+                sort_order=5 if employer_access else sort_order,
                 owner_access=True,
                 employer_access=employer_access,
             )
@@ -111,7 +144,10 @@ def get_model_catalog() -> list[ModelSpec]:
     seen: dict[tuple[str, str], ModelSpec] = {}
     for spec in _default_catalog() + _dynamic_catalog() + _custom_catalog():
         seen[(spec.id, spec.mode)] = spec
-    return list(seen.values())
+    return sorted(
+        seen.values(),
+        key=lambda item: (item.sort_order, item.label.lower(), item.id.lower()),
+    )
 
 
 def list_models_for_user(user: AuthUser) -> list[dict]:
@@ -135,6 +171,8 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
             label=f"{settings.rag_chat_model} (RAG)",
             mode="rag",
             description="Eingeschraenkter Arbeitgeberzugang mit RAG.",
+            family="rag",
+            sort_order=5,
             owner_access=False,
             employer_access=True,
         )
@@ -146,14 +184,8 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
         if spec.id == requested_model and spec.mode == requested_mode and spec.owner_access:
             return spec
 
-    if requested_mode not in {"chat", "image", "rag"}:
-        requested_mode = "chat"
+    for spec in catalog:
+        if spec.owner_access and spec.mode == requested_mode:
+            return spec
 
-    return ModelSpec(
-        id=requested_model,
-        label=requested_model,
-        mode=requested_mode,
-        description="Manuell eingegebenes Mammouth-Modell.",
-        owner_access=True,
-        employer_access=False,
-    )
+    return next(spec for spec in catalog if spec.owner_access)

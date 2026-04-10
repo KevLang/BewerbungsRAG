@@ -11,6 +11,18 @@ function formatDate(value) {
   });
 }
 
+function familyLabel(family) {
+  const labels = {
+    flagship: "Flaggschiff",
+    balanced: "Ausgewogen",
+    efficient: "Sparsam",
+    vision: "Vision",
+    rag: "RAG",
+    image: "Bilder",
+  };
+  return labels[family] || family;
+}
+
 function LoginView({ onLogin, loading, error }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -23,10 +35,10 @@ function LoginView({ onLogin, loading, error }) {
   return (
     <main className="login-shell">
       <section className="login-card">
-        <p className="eyebrow">GESCHUETZTER ZUGANG</p>
+        <p className="eyebrow">GESCHÜTZTER ZUGANG</p>
         <h1>Bewerbungs-Chat</h1>
         <p className="intro">
-          Owner erhalten ein freies Mammouth-Chat-Frontend. Arbeitgeber erhalten einen eingeschraenkten RAG-Zugang.
+          Owner erhalten ein flexibles Mammouth-Frontend. Arbeitgeber erhalten einen dokumentbasierten RAG-Zugang.
         </p>
         <form className="login-form" onSubmit={submit}>
           <label>
@@ -43,7 +55,7 @@ function LoginView({ onLogin, loading, error }) {
             />
           </label>
           <button type="submit" disabled={loading}>
-            {loading ? "Anmeldung laeuft..." : "Anmelden"}
+            {loading ? "Anmeldung läuft..." : "Anmelden"}
           </button>
         </form>
         {error ? <p className="error-text">{error}</p> : null}
@@ -52,11 +64,11 @@ function LoginView({ onLogin, loading, error }) {
   );
 }
 
-function SessionList({ sessions, activeSessionId, onSelect, onCreate }) {
+function SessionList({ sessions, activeSessionId, onSelect, onCreate, isOwner }) {
   return (
-    <div className="panel">
-      <div className="panel-header">
-        <h2>Gespraeche</h2>
+    <div className="panel session-panel">
+      <div className="panel-header session-header">
+        <h2>Gespräche</h2>
         <button className="ghost-button" onClick={onCreate}>
           Neu
         </button>
@@ -69,67 +81,117 @@ function SessionList({ sessions, activeSessionId, onSelect, onCreate }) {
             onClick={() => onSelect(chatSession.id)}
           >
             <strong>{chatSession.title}</strong>
-            <span>{chatSession.chat_mode} | {chatSession.selected_model || "kein Modell"}</span>
+            <span>{isOwner ? chatSession.selected_model || "kein Modell" : "Dokumentbasierte Antwort"}</span>
             <span>{formatDate(chatSession.updated_at)}</span>
           </button>
         ))}
-        {!sessions.length ? <p className="muted">Noch keine gespeicherten Gespraeche.</p> : null}
+        {!sessions.length ? <p className="muted">Noch keine gespeicherten Gespräche.</p> : null}
       </div>
     </div>
   );
 }
 
-function OwnerControls({
-  modelOptions,
-  selectedMode,
-  selectedModel,
-  customModel,
-  setSelectedMode,
-  setSelectedModel,
-  setCustomModel,
-}) {
-  const filteredOptions = modelOptions.filter((model) => model.mode === selectedMode);
+function OwnerControls({ modelOptions, selectedFamily, selectedModel, setSelectedFamily, setSelectedModel }) {
+  const familyOrder = ["flagship", "balanced", "efficient", "vision", "rag", "image"];
+  const families = familyOrder.filter((family) => modelOptions.some((model) => model.family === family));
+  const filteredOptions = modelOptions.filter((model) => model.family === selectedFamily);
+  const selectedSpec = filteredOptions.find((model) => model.id === selectedModel) || filteredOptions[0];
 
   return (
-    <div className="panel">
-      <h2>Owner-Steuerung</h2>
-      <div className="control-grid">
-        <label>
-          Modus
-          <select value={selectedMode} onChange={(event) => setSelectedMode(event.target.value)}>
-            <option value="chat">Freier Chat</option>
-            <option value="rag">RAG</option>
-            <option value="image">Bildgenerator</option>
-          </select>
-        </label>
-        <label>
-          Modell
-          <select value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)}>
+    <div className="owner-toolbar">
+      <div className="toolbar-row">
+        <div className="toolbar-label">Modus</div>
+        <div className="segment-group">
+          {families.map((family) => (
+            <button
+              key={family}
+              type="button"
+              className={family === selectedFamily ? "segment-button active" : "segment-button"}
+              onClick={() => setSelectedFamily(family)}
+            >
+              {familyLabel(family)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="toolbar-grid">
+        <label className="select-field">
+          <span>Modell</span>
+          <select value={selectedSpec?.id || ""} onChange={(event) => setSelectedModel(event.target.value)}>
             {filteredOptions.map((model) => (
               <option key={`${model.id}-${model.mode}`} value={model.id}>
                 {model.label}
               </option>
             ))}
-            <option value="__custom__">Eigenes Modell</option>
           </select>
         </label>
-        {selectedModel === "__custom__" ? (
-          <label className="full-width">
-            Eigene Mammouth Modell-ID
-            <input
-              value={customModel}
-              onChange={(event) => setCustomModel(event.target.value)}
-              placeholder="z. B. nanobanana oder ein anderes Mammouth-Modell"
-            />
-          </label>
-        ) : null}
+        <div className="mode-hint">
+          <strong>{selectedSpec?.label || "Kein Modell"}</strong>
+          <span>{selectedSpec?.description || "Bitte ein Modell aus dem Mammouth-Katalog wählen."}</span>
+        </div>
       </div>
     </div>
   );
 }
 
-function MessageItem({ message }) {
+function OwnerUserPanel({ users, onCreate, loading }) {
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState("employer");
+
+  const submit = async (event) => {
+    event.preventDefault();
+    await onCreate({ username, displayName, password, role });
+    setUsername("");
+    setDisplayName("");
+    setPassword("");
+    setRole("employer");
+  };
+
+  return (
+    <div className="panel user-admin-panel">
+      <h2>Zugänge</h2>
+      <form className="user-form" onSubmit={submit}>
+        <label>
+          Benutzername
+          <input value={username} onChange={(event) => setUsername(event.target.value)} required />
+        </label>
+        <label>
+          Anzeigename
+          <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+        </label>
+        <label>
+          Passwort
+          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+        </label>
+        <label>
+          Rolle
+          <select value={role} onChange={(event) => setRole(event.target.value)}>
+            <option value="employer">Arbeitgeber</option>
+            <option value="owner">Owner</option>
+          </select>
+        </label>
+        <button type="submit" disabled={loading}>
+          {loading ? "Wird erstellt..." : "Nutzer anlegen"}
+        </button>
+      </form>
+      <div className="user-list">
+        {users.map((entry) => (
+          <div key={`${entry.username}-${entry.role}`} className="user-row">
+            <strong>{entry.display_name || entry.username}</strong>
+            <span>{entry.username}</span>
+            <span>{entry.role}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MessageItem({ message, isOwner }) {
   const images = message.metadata?.images || [];
+  const sourceSummary = message.metadata?.source_summary || "";
 
   return (
     <article className={message.role === "assistant" ? "message assistant" : "message user"}>
@@ -145,7 +207,8 @@ function MessageItem({ message }) {
           ))}
         </div>
       ) : null}
-      {message.role === "assistant" && message.metadata?.sources?.length ? (
+      {message.role === "assistant" && !isOwner && sourceSummary ? <div className="source-summary">{sourceSummary}</div> : null}
+      {message.role === "assistant" && isOwner && message.metadata?.sources?.length ? (
         <div className="source-list">
           {message.metadata.sources.map((source, index) => (
             <div key={`${message.id}-${index}`} className="source-card">
@@ -165,9 +228,11 @@ function App() {
   const [booting, setBooting] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [userCreateLoading, setUserCreateLoading] = useState(false);
   const [error, setError] = useState("");
-  const [profile, setProfile] = useState({ profile_name: "", profile_tagline: "" });
+  const [profile, setProfile] = useState({ profile_name: "", profile_tagline: "", profile_image_url: null });
   const [user, setUser] = useState(null);
+  const [managedUsers, setManagedUsers] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [indexStatus, setIndexStatus] = useState(null);
   const [sessions, setSessions] = useState([]);
@@ -176,35 +241,42 @@ function App() {
   const [draft, setDraft] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [models, setModels] = useState([]);
-  const [selectedMode, setSelectedMode] = useState("chat");
+  const [selectedFamily, setSelectedFamily] = useState("flagship");
   const [selectedModel, setSelectedModel] = useState("");
-  const [customModel, setCustomModel] = useState("");
 
   const isOwner = user?.role === "owner";
-  const activeModel = selectedModel === "__custom__" ? customModel.trim() : selectedModel;
 
-  const ownerModelOptions = useMemo(
-    () => models.filter((model) => model.owner_access !== false),
-    [models],
+  const ownerModelOptions = useMemo(() => models.filter((model) => model.owner_access !== false), [models]);
+
+  const activeModelSpec = useMemo(
+    () => ownerModelOptions.find((model) => model.id === selectedModel) || models.find((model) => model.id === selectedModel) || null,
+    [models, ownerModelOptions, selectedModel],
   );
+
+  const activeMode = isOwner ? activeModelSpec?.mode || "chat" : "rag";
+  const activeModel = activeModelSpec?.id || selectedModel;
 
   function applyModelSelection(mode, model, availableModels = ownerModelOptions, roleOverride = user?.role) {
     if (roleOverride !== "owner") {
-      setSelectedMode("rag");
+      setSelectedFamily("rag");
       setSelectedModel(model || "");
-      setCustomModel("");
       return;
     }
 
-    setSelectedMode(mode || "chat");
-    const exists = availableModels.some((item) => item.mode === (mode || "chat") && item.id === model);
-    if (exists) {
-      setSelectedModel(model || "");
-      setCustomModel("");
-    } else {
-      setSelectedModel("__custom__");
-      setCustomModel(model || "");
+    const directMatch = availableModels.find((item) => item.id === model && item.mode === (mode || item.mode));
+    if (directMatch) {
+      setSelectedFamily(directMatch.family || "balanced");
+      setSelectedModel(directMatch.id);
+      return;
     }
+
+    const fallback =
+      availableModels.find((item) => item.mode === mode) ||
+      availableModels.find((item) => item.family === "flagship") ||
+      availableModels[0];
+
+    setSelectedFamily(fallback?.family || "balanced");
+    setSelectedModel(fallback?.id || "");
   }
 
   async function loadWorkspace(preferredSessionId = null, roleOverride = null) {
@@ -214,7 +286,7 @@ function App() {
     try {
       const baseCalls = [api.health(), api.sessions(), api.models()];
       if (ownerView) {
-        baseCalls.push(api.documents());
+        baseCalls.push(api.documents(), api.adminUsers());
       }
 
       const results = await Promise.all(baseCalls);
@@ -222,13 +294,20 @@ function App() {
       const sessionsPayload = results[1];
       const modelsPayload = results[2];
       const docsPayload = ownerView ? results[3] : null;
+      const usersPayload = ownerView ? results[4] : null;
 
       setProfile({
         profile_name: health.profile_name,
         profile_tagline: health.profile_tagline,
+        profile_image_url: health.profile_image_url || null,
       });
       setModels(modelsPayload.models || []);
       setSessions(sessionsPayload.sessions || []);
+      if (ownerView) {
+        setManagedUsers(usersPayload?.users || []);
+      } else {
+        setManagedUsers([]);
+      }
 
       const availableModels = modelsPayload.models || [];
       const nextMode = role === "employer" ? "rag" : health.default_mode || "chat";
@@ -269,9 +348,16 @@ function App() {
           setProfile({
             profile_name: me.profile_name,
             profile_tagline: me.profile_tagline,
+            profile_image_url: me.profile_image_url || null,
           });
           setModels(me.models || []);
-          applyModelSelection(me.default_mode || (me.user.role === "employer" ? "rag" : "chat"), me.default_model || "", me.models || [], me.user.role);
+          setManagedUsers(me.managed_users || []);
+          applyModelSelection(
+            me.default_mode || (me.user.role === "employer" ? "rag" : "chat"),
+            me.default_model || "",
+            me.models || [],
+            me.user.role,
+          );
           await loadWorkspace(null, me.user.role);
         }
       } catch (bootstrapError) {
@@ -292,7 +378,18 @@ function App() {
       setUser(payload.user);
       const me = await api.me();
       setModels(me.models || []);
-      applyModelSelection(me.default_mode || (payload.user.role === "employer" ? "rag" : "chat"), me.default_model || "", me.models || [], payload.user.role);
+      setManagedUsers(me.managed_users || []);
+      setProfile({
+        profile_name: me.profile_name,
+        profile_tagline: me.profile_tagline,
+        profile_image_url: me.profile_image_url || null,
+      });
+      applyModelSelection(
+        me.default_mode || (payload.user.role === "employer" ? "rag" : "chat"),
+        me.default_model || "",
+        me.models || [],
+        payload.user.role,
+      );
       await loadWorkspace(null, payload.user.role);
     } catch (loginError) {
       setError(loginError.message);
@@ -305,12 +402,26 @@ function App() {
   const handleLogout = async () => {
     await api.logout();
     setUser(null);
+    setManagedUsers([]);
     setSessions([]);
     setMessages([]);
     setDocuments([]);
     setModels([]);
     setActiveSessionId(null);
     setDraft("");
+  };
+
+  const handleCreateUser = async ({ username, displayName, password, role }) => {
+    setUserCreateLoading(true);
+    setError("");
+    try {
+      const payload = await api.createUser(username, password, role, displayName);
+      setManagedUsers(payload.users || []);
+    } catch (createError) {
+      setError(createError.message);
+    } finally {
+      setUserCreateLoading(false);
+    }
   };
 
   const handleSessionSelect = async (sessionId) => {
@@ -321,7 +432,7 @@ function App() {
   };
 
   const handleNewSession = async () => {
-    const payload = await api.createSession("Neue Unterhaltung", isOwner ? selectedMode : "rag", activeModel);
+    const payload = await api.createSession("Neue Unterhaltung", activeMode, activeModel);
     setSessions((current) => [payload, ...current]);
     setActiveSessionId(payload.id);
     setMessages([]);
@@ -337,7 +448,7 @@ function App() {
       id: `local-${Date.now()}`,
       role: "user",
       content: draft.trim(),
-      metadata: { mode: isOwner ? selectedMode : "rag", model: activeModel },
+      metadata: { mode: activeMode, model: activeModel },
       created_at: new Date().toISOString(),
     };
 
@@ -348,12 +459,7 @@ function App() {
     setError("");
 
     try {
-      const payload = await api.chat(
-        question,
-        activeSessionId,
-        isOwner ? selectedMode : "rag",
-        isOwner ? activeModel : selectedModel,
-      );
+      const payload = await api.chat(question, activeSessionId, activeMode, activeModel || selectedModel);
 
       const assistantMessage = {
         id: `assistant-${Date.now()}`,
@@ -361,8 +467,9 @@ function App() {
         content: payload.answer,
         metadata: {
           sources: payload.sources || [],
+          source_summary: payload.source_summary || "",
           images: payload.images || [],
-          model: payload.selected_model || activeModel,
+          model: payload.selected_model || activeModel || selectedModel,
           mode: payload.chat_mode,
         },
         created_at: new Date().toISOString(),
@@ -382,15 +489,15 @@ function App() {
 
   useEffect(() => {
     if (!isOwner) {
-      setSelectedMode("rag");
+      setSelectedFamily("rag");
       return;
     }
 
-    const compatible = ownerModelOptions.filter((model) => model.mode === selectedMode);
-    if (selectedModel !== "__custom__" && compatible.length && !compatible.some((model) => model.id === selectedModel)) {
+    const compatible = ownerModelOptions.filter((model) => model.family === selectedFamily);
+    if (compatible.length && !compatible.some((model) => model.id === selectedModel)) {
       setSelectedModel(compatible[0].id);
     }
-  }, [selectedMode, selectedModel, ownerModelOptions, isOwner]);
+  }, [selectedFamily, selectedModel, ownerModelOptions, isOwner]);
 
   if (booting) {
     return <main className="loading-shell">Lade Anwendung...</main>;
@@ -401,13 +508,29 @@ function App() {
   }
 
   return (
-    <main className="app-shell">
+    <main className={isOwner ? "app-shell owner-layout" : "app-shell employer-layout"}>
       <aside className="sidebar">
-        <div>
-          <p className="eyebrow">{isOwner ? "OWNER WORKSPACE" : "ARBEITGEBER-ZUGANG"}</p>
+        <div className={isOwner ? "brand-card" : "brand-card employer-card"}>
+          <div className="badge-row">
+            <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "OWNER WORKSPACE" : "ARBEITGEBER-ZUGANG"}</p>
+          </div>
+          {profile.profile_image_url && !isOwner ? (
+            <img className="profile-image" src={profile.profile_image_url} alt={profile.profile_name || "Profilbild"} />
+          ) : null}
           <h1>{profile.profile_name || "Profil"}</h1>
           <p className="muted">{profile.profile_tagline}</p>
-          <p className="muted">Angemeldet als {user.display_name} ({user.role})</p>
+          {isOwner ? (
+            <p className="muted">Angemeldet als {user.display_name}</p>
+          ) : (
+            <div className="employer-summary">
+              <p>Dokumentbasierte Auskunft zu Berufserfahrung, Projekten, Skills und Arbeitsweise.</p>
+              <p>Antworten werden ausschließlich aus den hinterlegten Bewerbungsunterlagen erzeugt.</p>
+              <p className="disclaimer">
+                Hinweis: Trotz dokumentbasierter Auswertung kann wegen möglicher Halluzinationen der Modelle keine hundertprozentige Garantie für die Richtigkeit aller Angaben gegeben werden.
+              </p>
+              <p>Angemeldet als {user.display_name}</p>
+            </div>
+          )}
         </div>
 
         <SessionList
@@ -415,7 +538,33 @@ function App() {
           activeSessionId={activeSessionId}
           onSelect={handleSessionSelect}
           onCreate={handleNewSession}
+          isOwner={isOwner}
         />
+
+        <div className="panel knowledge-panel">
+          <h2>Wissensbasis</h2>
+          <p className="muted">
+            Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
+          </p>
+          <p className="muted">
+            Dokumente: {indexStatus?.document_count ?? documents.length} | Chunks: {indexStatus?.chunk_count ?? 0}
+          </p>
+          {isOwner ? (
+            <div className="doc-list">
+              {documents.map((document) => (
+                <div key={document.id} className="doc-item">
+                  <strong>{document.title}</strong>
+                  <span>{document.relative_path}</span>
+                </div>
+              ))}
+              {!documents.length ? <p className="muted">Keine Dokumente indiziert.</p> : null}
+            </div>
+          ) : (
+            <p className="muted">Der Arbeitgeberzugang zeigt nur dokumentgestützte Antworten und keine internen Quelldetails.</p>
+          )}
+        </div>
+
+        {isOwner ? <OwnerUserPanel users={managedUsers} onCreate={handleCreateUser} loading={userCreateLoading} /> : null}
 
         <button className="secondary-button" onClick={handleLogout}>
           Abmelden
@@ -425,25 +574,23 @@ function App() {
       <section className="chat-stage">
         <header className="chat-header">
           <div>
-            <p className="eyebrow">{isOwner ? "MAMMOUTH MULTI-MODEL CHAT" : "RAG-ABFRAGE"}</p>
-            <h2>{isOwner ? "Freier Chat, RAG und Bildgeneratoren" : "Fragen zu Bewerbungsunterlagen"}</h2>
+            <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "MAMMOUTH MULTI-MODEL CHAT" : "RAG-ABFRAGE"}</p>
+            <h2>{isOwner ? "Chat, RAG und Bildmodelle" : "Fragen zu Bewerbungsunterlagen"}</h2>
           </div>
           <p className="muted">
             {isOwner
-              ? "Owner koennen Textmodelle, RAG oder Bildmodelle waehlen. Arbeitgeber bleiben serverseitig auf RAG beschraenkt."
-              : "Dieser Zugang nutzt ausschliesslich das RAG-Modell fuer dokumentbasierte Antworten."}
+              ? "Es werden ausschließlich Modelle aus dem aktuellen Mammouth-Katalog angeboten."
+              : "Dieser Zugang nutzt ausschließlich das RAG-Modell für dokumentbasierte Antworten."}
           </p>
         </header>
 
         {isOwner ? (
           <OwnerControls
             modelOptions={ownerModelOptions}
-            selectedMode={selectedMode}
+            selectedFamily={selectedFamily}
             selectedModel={selectedModel}
-            customModel={customModel}
-            setSelectedMode={setSelectedMode}
+            setSelectedFamily={setSelectedFamily}
             setSelectedModel={setSelectedModel}
-            setCustomModel={setCustomModel}
           />
         ) : null}
 
@@ -452,22 +599,22 @@ function App() {
             <div className="empty-state">
               <p>
                 {isOwner
-                  ? "Starte eine Unterhaltung, waehle bei Bedarf ein anderes Mammouth-Modell oder wechsle in den RAG-Modus."
+                  ? "Starte eine Unterhaltung und wechsle bei Bedarf zwischen Flaggschiff-, effizienten, RAG- oder Bildmodellen."
                   : "Stelle eine konkrete Frage zu Erfahrung, Projekten, Skills oder Motivation."}
               </p>
             </div>
           ) : null}
           {messages.map((message) => (
-            <MessageItem key={message.id} message={message} />
+            <MessageItem key={message.id} message={message} isOwner={isOwner} />
           ))}
         </div>
 
-        <form className="composer" onSubmit={handleSend}>
+        <form className="composer composer-sticky" onSubmit={handleSend}>
           <textarea
             rows="4"
             placeholder={
               isOwner
-                ? "Schreibe eine Nachricht oder einen Bildprompt. Bei RAG bitte konkrete Fragen zu deinen Unterlagen stellen."
+                ? "Schreibe eine Nachricht oder einen Bildprompt. Für RAG möglichst konkret nach Unterlagen, Projekten oder Skills fragen."
                 : "Zum Beispiel: Welche Projekte zeigen praktische Erfahrung mit Python, APIs oder Automatisierung?"
             }
             value={draft}
@@ -480,51 +627,15 @@ function App() {
               <span className="muted">
                 {workspaceLoading
                   ? "Workspace wird synchronisiert..."
-                  : `Aktueller Modus: ${isOwner ? selectedMode : "rag"} | Modell: ${activeModel || selectedModel || "unbekannt"}`}
+                  : `Aktueller Modus: ${activeMode} | Modell: ${activeModel || selectedModel || "unbekannt"}`}
               </span>
             )}
-            <button type="submit" disabled={chatLoading || (isOwner && selectedModel === "__custom__" && !customModel.trim())}>
+            <button type="submit" disabled={chatLoading || !selectedModel}>
               {chatLoading ? "Antwort wird erstellt..." : "Senden"}
             </button>
           </div>
         </form>
       </section>
-
-      <aside className="info-rail">
-        <div className="panel">
-          <h2>Wissensbasis</h2>
-          <p className="muted">
-            Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
-          </p>
-          <p className="muted">
-            Dokumente: {indexStatus?.document_count ?? documents.length} | Chunks: {indexStatus?.chunk_count ?? 0}
-          </p>
-        </div>
-
-        <div className="panel">
-          <h2>Verfuegbare Modelle</h2>
-          {(isOwner ? ownerModelOptions : models).map((model) => (
-            <div key={`${model.id}-${model.mode}`} className="doc-item">
-              <strong>{model.label}</strong>
-              <span>{model.mode}</span>
-              <span>{model.description}</span>
-            </div>
-          ))}
-        </div>
-
-        {isOwner ? (
-          <div className="panel docs-panel">
-            <h2>Hinterlegte Dokumente</h2>
-            {documents.map((document) => (
-              <div key={document.id} className="doc-item">
-                <strong>{document.title}</strong>
-                <span>{document.relative_path}</span>
-              </div>
-            ))}
-            {!documents.length ? <p className="muted">Keine Dokumente indiziert.</p> : null}
-          </div>
-        ) : null}
-      </aside>
     </main>
   );
 }
