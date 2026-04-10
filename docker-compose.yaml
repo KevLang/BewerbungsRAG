@@ -1,32 +1,61 @@
 services:
   db:
     image: pgvector/pgvector:pg16
-    container_name: tenderdb_hybridsearch_db
-    restart: always
+    container_name: bewerbungs_rag_db
+    restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
-      POSTGRES_USER: ${DB_USER:-tender_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-tender_password}
-      POSTGRES_DB: ${DB_NAME:-tenderdb_hybridsearch}
+      POSTGRES_USER: ${DB_USER:-rag_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-rag_password}
+      POSTGRES_DB: ${DB_NAME:-bewerbungsrag}
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
   app:
     build: .
-    container_name: streamlit_app
-    restart: always
+    container_name: bewerbungs_rag_app
+    restart: unless-stopped
     ports:
-      - "8501:8501"
+      - "127.0.0.1:5000:5000"
     environment:
-      - DATABASE_URL=postgresql+psycopg2://${DB_USER:-tender_user}:${DB_PASSWORD:-tender_password}@db:5432/${DB_NAME:-tenderdb_hybridsearch}
-      - STACKIT_API_BASE=${STACKIT_API_BASE}
-      - STACKIT_API_KEY=${STACKIT_API_KEY}
-      - STACKIT_LLM_MODEL=${STACKIT_LLM_MODEL}
-      - STACKIT_EMBEDDING_MODEL=${STACKIT_EMBEDDING_MODEL}
+      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://rag_user:rag_password@db:5432/bewerbungsrag}
+      DATA_DIR: ${DATA_DIR:-/app/data}
+      FRONTEND_DIST: ${FRONTEND_DIST:-/app/frontend/dist}
+      VECTOR_COLLECTION_NAME: ${VECTOR_COLLECTION_NAME:-bewerbungsrag}
+      MAMMOUTH_API_BASE: ${MAMMOUTH_API_BASE:-https://api.mammouth.ai/v1}
+      MAMMOUTH_PUBLIC_MODELS_URL: ${MAMMOUTH_PUBLIC_MODELS_URL:-https://api.mammouth.ai/public/models}
+      MAMMOUTH_API_KEY: ${MAMMOUTH_API_KEY}
+      MAMMOUTH_MODEL: ${MAMMOUTH_MODEL:-gpt-4.1-mini}
+      MAMMOUTH_EMBEDDING_MODEL: ${MAMMOUTH_EMBEDDING_MODEL:-}
+      EMBEDDING_API_BASE: ${EMBEDDING_API_BASE:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      MAMMOUTH_TIMEOUT_SECONDS: ${MAMMOUTH_TIMEOUT_SECONDS:-60}
+      AUTH_USERNAME: ${AUTH_USERNAME:-owner}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-change-this-password}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:-}
+      EMPLOYER_USERNAME: ${EMPLOYER_USERNAME:-arbeitgeber}
+      EMPLOYER_PASSWORD: ${EMPLOYER_PASSWORD:-change-this-employer-password}
+      EMPLOYER_PASSWORD_HASH: ${EMPLOYER_PASSWORD_HASH:-}
+      AUTH_USERS_JSON: ${AUTH_USERS_JSON:-}
+      PROFILE_NAME: ${PROFILE_NAME:-Max Mustermann}
+      PROFILE_TAGLINE: ${PROFILE_TAGLINE:-AI Engineer}
+      PROFILE_SYSTEM_CONTEXT: ${PROFILE_SYSTEM_CONTEXT:-Beantworte Fragen nur auf Basis der hinterlegten Bewerbungsunterlagen.}
+      RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-gpt-4.1-mini}
+      OWNER_DEFAULT_MODEL: ${OWNER_DEFAULT_MODEL:-gpt-4.1-mini}
+      OWNER_DEFAULT_MODE: ${OWNER_DEFAULT_MODE:-chat}
+      MODEL_CATALOG_JSON: ${MODEL_CATALOG_JSON:-}
+      CHUNK_SIZE: ${CHUNK_SIZE:-1200}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-180}
+      MAX_CONTEXT_CHUNKS: ${MAX_CONTEXT_CHUNKS:-5}
+      MAX_HISTORY_MESSAGES: ${MAX_HISTORY_MESSAGES:-6}
+      AUTO_REINDEX_ON_STARTUP: ${AUTO_REINDEX_ON_STARTUP:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
     volumes:
-      - ./data:/app/data  # Synchronisiert lokalen Datenordner mit Container
-      - ./.secrets:/run/secrets:ro
+      - ./data:/app/data
     depends_on:
       - db
 

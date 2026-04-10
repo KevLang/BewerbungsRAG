@@ -1,130 +1,239 @@
-import streamlit as st
-import os
-import uuid
-from src.ingestion import run_batch_ingestion
-from src.agent import answer_user_question
-from src.database import init_db, save_chat_message, get_chat_history, list_chat_sessions
+from __future__ import annotations
 
-st.set_page_config(page_title="Tendermanagement Agent", layout="wide")
+from functools import wraps
+
+from flask import Flask, jsonify, request, send_from_directory, session
+from flask_cors import CORS
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from src.auth import AuthUser, authenticate, get_user, serialize_user
+from src.chat import ask_question, create_session, get_messages, get_session, list_sessions
+from src.config import get_settings
+from src.database import get_state, init_db, list_documents
+from src.ingestion import ensure_index_ready, run_batch_ingestion
+from src.model_catalog import list_models_for_user, resolve_model_for_user
+
+settings = get_settings()
+
+app = Flask(
+    __name__,
+    static_folder=str(settings.frontend_dist),
+    static_url_path="",
+)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
+app.config["SECRET_KEY"] = settings.secret_key
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = settings.session_cookie_secure
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+
+if settings.cors_origins:
+    CORS(app, supports_credentials=True, resources={r"/api/*": {"origins": settings.cors_origins}})
+
 init_db()
-
-if "session_id" not in st.session_state:
-    st.session_state.session_id = str(uuid.uuid4())
-if "loaded_session_id" not in st.session_state:
-    st.session_state.loaded_session_id = None
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+if settings.auto_reindex_on_startup:
+    ensure_index_ready(force=True)
 
 
-def _load_messages_for_session(session_id: str):
-    history = get_chat_history(session_id)
-    ui_messages = []
-    for msg in history:
-        role = "assistant" if msg.type == "ai" else "user"
-        ui_messages.append({"role": role, "content": msg.content})
-    return ui_messages
+def _current_user():
+    return get_user(session.get("username"))
 
-# Sidebar für Admin-Aufgaben
-with st.sidebar:
-    st.subheader("ChatMemory")
 
-    sessions = list_chat_sessions(limit=30)
-    options = ["Aktueller Chat"]
-    option_to_session = {}
-    for s in sessions:
-        session_id = s["session_id"]
-        last_at = s.get("last_at")
-        ts = last_at.strftime("%Y-%m-%d %H:%M") if last_at else "ohne Zeit"
-        preview = (s.get("preview") or "").replace("\n", " ").strip()
-        if len(preview) > 60:
-            preview = preview[:57] + "..."
-        label = f"{ts} | {preview or '(leer)'} [{session_id[:8]}]"
-        options.append(label)
-        option_to_session[label] = session_id
+def login_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        user = _current_user()
+        if not user:
+            return jsonify({"error": "Authentication required."}), 401
+        return handler(user, *args, **kwargs)
 
-    default_index = 0
-    for idx, label in enumerate(options[1:], start=1):
-        if option_to_session[label] == st.session_state.session_id:
-            default_index = idx
-            break
+    return wrapped
 
-    selected = st.selectbox("Konversation fortsetzen", options=options, index=default_index)
-    if selected != "Aktueller Chat":
-        selected_session = option_to_session[selected]
-        if selected_session != st.session_state.session_id:
-            st.session_state.session_id = selected_session
-            st.session_state.loaded_session_id = None
-            st.rerun()
 
-    if st.button("➕ Neuen Chat starten"):
-        st.session_state.session_id = str(uuid.uuid4())
-        st.session_state.loaded_session_id = None
-        st.rerun()
+def owner_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        user = _current_user()
+        if not user:
+            return jsonify({"error": "Authentication required."}), 401
+        if user.role != "owner":
+            return jsonify({"error": "Owner access required."}), 403
+        return handler(user, *args, **kwargs)
 
-    st.caption(f"Aktive Session: {st.session_state.session_id[:8]}...")
+    return wrapped
 
-    st.title("🛠 Admin-Bereich")
-    data_dir = "data"
-    os.makedirs(data_dir, exist_ok=True)
-    existing_files = sorted(
-        [f for f in os.listdir(data_dir) if os.path.isfile(os.path.join(data_dir, f))]
+
+@app.get("/api/health")
+def health():
+    return jsonify(
+        {
+            "status": "ok",
+            "profile_name": settings.profile_name,
+            "profile_tagline": settings.profile_tagline,
+            "default_mode": settings.owner_default_mode,
+            "rag_chat_model": settings.rag_chat_model,
+            "documents_index": get_state("documents_index"),
+        }
     )
 
-    st.markdown("**Bereits hochgeladene Dateien**")
-    if existing_files:
-        st.write("\n".join([f"- {f}" for f in existing_files]))
-    else:
-        st.caption("Noch keine Dateien im Datenordner vorhanden.")
 
-    uploaded_files = st.file_uploader("Neue Dokumente hochladen", accept_multiple_files=True)
-    
-    if st.button("🚀 Batch Job starten"):
-        if uploaded_files:
-            for f in uploaded_files:
-                with open(os.path.join("data", f.name), "wb") as buffer:
-                    buffer.write(f.getbuffer())
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
 
-        files_for_ingestion = [
-            f for f in os.listdir(data_dir) if os.path.isfile(os.path.join(data_dir, f))
-        ]
-        if files_for_ingestion:
-            with st.spinner("Indexing läuft..."):
-                stats = run_batch_ingestion()
-                st.success("Batch abgeschlossen!")
-                st.write(stats)
-        else:
-            st.warning("Keine Dateien vorhanden. Bitte zuerst Dateien hochladen.")
 
-# Bei Neustart aus persistenter DB-History wiederherstellen.
-if st.session_state.loaded_session_id != st.session_state.session_id:
-    st.session_state.messages = _load_messages_for_session(st.session_state.session_id)
-    st.session_state.loaded_session_id = st.session_state.session_id
+@app.post("/api/auth/login")
+def login():
+    payload = request.get_json(silent=True) or {}
+    username = (payload.get("username") or "").strip()
+    password = payload.get("password") or ""
 
-# Hauptbereich: Chat
-st.title("Tendermanagement Agent")
-st.info(
-    "Der Agent unterstützt Sales und Presales im Ausschreibungsprozess und beantwortet Fragen zu aktuellen "
-    "Ausschreibungen auf Basis historischer Ausschreibungsdaten (hybride Suche aus Vektor-RAG und SQL)."
-)
-st.warning(
-    "Hinweis: Die Antworten sind KI-gestützt und können unvollständig oder fehlerhaft sein. "
-    "Bitte prüfen Sie Ergebnisse immer fachlich, rechtlich und kaufmännisch vor der Verwendung."
-)
+    user = authenticate(username, password)
+    if not user:
+        return jsonify({"error": "Invalid credentials."}), 401
 
-for m in st.session_state.messages:
-    with st.chat_message(m["role"]):
-        st.markdown(m["content"])
+    session.clear()
+    session["username"] = user.username
+    return jsonify({"user": serialize_user(user)})
 
-if prompt := st.chat_input("Frage zu den Daten stellen..."):
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    save_chat_message(st.session_state.session_id, "user", prompt)
 
-    with st.chat_message("user"):
-        st.markdown(prompt)
+@app.post("/api/auth/logout")
+def logout():
+    session.clear()
+    return jsonify({"ok": True})
 
-    with st.chat_message("assistant"):
-        history_before = get_chat_history(st.session_state.session_id)
-        answer = answer_user_question(prompt, history_before)
-        st.markdown(answer)
-        st.session_state.messages.append({"role": "assistant", "content": answer})
-        save_chat_message(st.session_state.session_id, "ai", answer)
+
+@app.get("/api/auth/me")
+def auth_me():
+    user = _current_user()
+    if not user:
+        return jsonify({"authenticated": False})
+    return jsonify(
+        {
+            "authenticated": True,
+            "user": serialize_user(user),
+            "profile_name": settings.profile_name,
+            "profile_tagline": settings.profile_tagline,
+            "models": list_models_for_user(user),
+            "default_mode": "rag" if user.role == "employer" else settings.owner_default_mode,
+            "default_model": settings.rag_chat_model if user.role == "employer" else settings.owner_default_model,
+        }
+    )
+
+
+@app.get("/api/documents")
+@login_required
+def documents(user):
+    if user.role != "owner":
+        return jsonify({"error": "Owner access required."}), 403
+    return jsonify(
+        {
+            "documents": list_documents(),
+            "documents_index": get_state("documents_index"),
+            "profile_name": settings.profile_name,
+            "profile_tagline": settings.profile_tagline,
+        }
+    )
+
+
+@app.get("/api/sessions")
+@login_required
+def sessions_list(user):
+    return jsonify({"sessions": list_sessions(user.username)})
+
+
+@app.post("/api/sessions")
+@login_required
+def sessions_create(user):
+    payload = request.get_json(silent=True) or {}
+    title = payload.get("title") or "Neue Unterhaltung"
+    chat_mode = payload.get("chat_mode")
+    selected_model = payload.get("selected_model")
+    return jsonify(create_session(user, title, chat_mode=chat_mode, selected_model=selected_model))
+
+
+@app.get("/api/sessions/<session_id>")
+@login_required
+def session_details(user, session_id: str):
+    try:
+        return jsonify(get_session(user.username, session_id))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@app.get("/api/sessions/<session_id>/messages")
+@login_required
+def session_messages(user, session_id: str):
+    try:
+        return jsonify({"messages": get_messages(user.username, session_id)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@app.post("/api/chat")
+@login_required
+def chat(user):
+    payload = request.get_json(silent=True) or {}
+    message = payload.get("message") or ""
+    session_id = payload.get("session_id")
+    chat_mode = payload.get("chat_mode")
+    selected_model = payload.get("selected_model")
+    try:
+        result = ask_question(user, message, session_id=session_id, chat_mode=chat_mode, selected_model=selected_model)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
+    return jsonify(result)
+
+
+@app.get("/api/models")
+@login_required
+def models(user: AuthUser):
+    return jsonify(
+        {
+            "models": list_models_for_user(user),
+            "selected": resolve_model_for_user(user, None, None).id,
+            "role": user.role,
+        }
+    )
+
+
+@app.post("/api/admin/reindex")
+@owner_required
+def admin_reindex(user):
+    return jsonify(run_batch_ingestion())
+
+
+@app.route("/", defaults={"path": ""})
+@app.route("/<path:path>")
+def frontend(path: str):
+    if path.startswith("api/"):
+        return jsonify({"error": "Not found."}), 404
+
+    dist_dir = settings.frontend_dist
+    requested = dist_dir / path
+    if path and requested.exists() and requested.is_file():
+        return send_from_directory(dist_dir, path)
+
+    index_path = dist_dir / "index.html"
+    if index_path.exists():
+        return send_from_directory(dist_dir, "index.html")
+
+    return (
+        jsonify(
+            {
+                "error": "Frontend build not found.",
+                "hint": "Run `npm install` and `npm run build` in `frontend/` or build via Docker.",
+            }
+        ),
+        503,
+    )
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)

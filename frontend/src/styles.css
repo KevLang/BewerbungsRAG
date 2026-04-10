@@ -1,0 +1,291 @@
+:root {
+  color-scheme: light;
+  --bg: #f2ede3;
+  --surface: rgba(255, 250, 242, 0.86);
+  --surface-strong: #fffdf8;
+  --line: rgba(40, 44, 37, 0.12);
+  --text: #1f241d;
+  --muted: #5c6455;
+  --accent: #234038;
+  --accent-soft: #d6e2da;
+  --signal: #8d4a2f;
+  --shadow: 0 18px 55px rgba(31, 36, 29, 0.12);
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(141, 74, 47, 0.12), transparent 30%),
+    radial-gradient(circle at bottom right, rgba(35, 64, 56, 0.14), transparent 28%),
+    #f2ede3;
+  color: var(--text);
+}
+
+button,
+select,
+input,
+textarea {
+  font: inherit;
+}
+
+.login-shell,
+.loading-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.login-card {
+  width: min(100%, 480px);
+  padding: 40px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow);
+}
+
+.login-card h1,
+.sidebar h1,
+.chat-header h2,
+.panel h2 {
+  margin: 0 0 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 600;
+}
+
+.intro,
+.muted,
+.session-item span,
+.doc-item span,
+.source-card span,
+.source-card small {
+  color: var(--muted);
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+
+.login-form,
+.composer {
+  display: grid;
+  gap: 16px;
+}
+
+.login-form label,
+.composer textarea {
+  display: grid;
+  gap: 8px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface-strong);
+  padding: 12px 14px;
+  color: var(--text);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 110px;
+}
+
+button {
+  border: none;
+  background: var(--accent);
+  color: white;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.secondary-button,
+.ghost-button {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--line);
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 300px;
+  gap: 20px;
+  padding: 20px;
+}
+
+.sidebar,
+.chat-stage,
+.info-rail {
+  display: grid;
+  gap: 20px;
+}
+
+.sidebar,
+.chat-stage,
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.sidebar,
+.info-rail,
+.chat-stage {
+  align-content: start;
+}
+
+.sidebar {
+  padding: 24px;
+  grid-template-rows: auto 1fr auto;
+}
+
+.chat-stage {
+  padding: 24px;
+  grid-template-rows: auto 1fr auto;
+}
+
+.panel {
+  padding: 20px;
+}
+
+.panel-header,
+.composer-footer,
+.message-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.session-list,
+.message-list,
+.docs-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.message-list {
+  overflow: auto;
+  padding-right: 6px;
+}
+
+.session-item,
+.message,
+.doc-item,
+.source-card,
+.empty-state {
+  border: 1px solid var(--line);
+  background: var(--surface-strong);
+}
+
+.session-item {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 14px;
+}
+
+.session-item.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.message,
+.empty-state {
+  padding: 16px;
+}
+
+.message.user {
+  background: #f8f2e7;
+}
+
+.message.assistant {
+  background: #f5fbf8;
+}
+
+.message p {
+  margin: 12px 0 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+.source-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.source-card,
+.doc-item {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+}
+
+.control-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.control-grid label {
+  display: grid;
+  gap: 8px;
+}
+
+.full-width {
+  grid-column: 1 / -1;
+}
+
+.image-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin-top: 14px;
+}
+
+.generated-image {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: white;
+}
+
+.message-tag {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.error-text {
+  color: #9c2f2f;
+  margin: 0;
+}
+
+@media (max-width: 1180px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .control-grid {
+    grid-template-columns: 1fr;
+  }
+}

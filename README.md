@@ -1,76 +1,84 @@
-## Tendermanagement AI Agent - soffico Usecase
+# Bewerbungs-RAG
 
-Dieses Projekt setzt den bereitgestellten n8n-Workflow im LangChain-Framework um.
-Fokus ist die Automatisierung des Tendermanagements durch einen Agenten, der:
-
-- RAG auf Dokumentinhalten nutzt.
-- SQL-Abfragen auf tabellarischen Daten ausfuhrt.
-- Metadaten und Chat-Historie in Postgres speichert.
-- Sales- und Presales-Teams im Ausschreibungsprozess unterstuetzt.
+Dieses Projekt nutzt wieder die vertraute LangChain-RAG-Struktur des ursprünglichen Projekts und kombiniert sie mit einer Flask-API und einem React-Frontend. Potenzielle Arbeitgeber melden sich an und können anschließend Fragen zu deinen Bewerbungsunterlagen stellen.
 
 ## Architektur
 
-- UI: Streamlit ([app.py](app.py))
-- Agent: LangChain Tool-Calling Agent ([src/agent.py](src/agent.py))
-- Ingestion: PDF/TXT/CSV/XLSX-Verarbeitung + Vektorindex ([src/ingestion.py](src/ingestion.py))
-- Tools: RAG-Suche, Dokumentliste, Volltext pro Datei, SQL-Tool ([src/tools.py](src/tools.py))
-- Datenbank: pgvector + relationale Tabellen + Chat-Memory ([src/database.py](src/database.py))
+- Frontend: React + Vite
+- Backend: Flask API
+- Agent: LangChain Tool-Calling Agent in `src/agent.py`
+- Ingestion: Dokumentverarbeitung und PGVector-Index in `src/ingestion.py`
+- Tools: RAG-Suche, Dokumentliste, Dateiinhalte und SQL-Tool in `src/tools.py`
+- Datenbank: Postgres + pgvector + relationale Tabellen in `src/database.py`
 
-## n8n zu LangChain Mapping
+## Projektstruktur
 
-- Postgres PGVector Store -> `PGVector` Collection (`tenderdb_hybridsearch`)
-- List Documents -> `list_available_documents`
-- Get File Contents -> `get_file_contents`
-- Query Document Rows -> `query_tabular_data`
-- Postgres Chat Memory -> `chat_messages` Tabelle
-- Extract/Summarize/Set Metadata -> `run_batch_ingestion`
+- `app.py`: Flask API und React-Auslieferung
+- `src/agent.py`: Agent-Prompt und Tool-Konfiguration
+- `src/ingestion.py`: Batch-Ingestion für PDF, TXT, MD, DOCX, CSV und XLSX
+- `src/tools.py`: LangChain-Tools für Retrieval und SQL
+- `src/database.py`: DB-Schema für Dokumente, strukturierte Daten und Chat-Historie
+- `src/chat.py`: Session- und Chat-Brücke zwischen Flask und LangChain-Agent
+- `src/model_catalog.py`: Rollen- und Modellfreigaben für Owner und Arbeitgeber
+- `src/mammouth.py`: Direkte Mammouth-API-Aufrufe für freien Chat und Bildmodelle
 
-## Datenmodell
+## Setup
 
-- `document_metadata`: Dateimetadaten inkl. Typ und Schema
-- `document_rows`: strukturierte Zeilen (JSON) fur SQL-Analysen
-- `chat_messages`: persistente Chat-Historie je Session
-- pgvector-Tabellen (`langchain_pg_collection`, `langchain_pg_embedding`) fur RAG
-
-## Einrichtung
-
-1. Umgebung vorbereiten
+1. `.env` anlegen
 
 ```powershell
 Copy-Item .env.example .env
-New-Item -ItemType Directory -Force .secrets
-Set-Content -Path .secrets/stackit_api_key -Value "DEIN_STACKIT_API_KEY"
 ```
 
 2. `.env` konfigurieren
 
-- `DATABASE_URL=postgresql+psycopg2://tender_user:tender_password@db:5432/tenderdb_hybridsearch`
-- `STACKIT_API_KEY=` (leer lassen)
-- `STACKIT_API_KEY_FILE=/run/secrets/stackit_api_key`
-- `STACKIT_API_BASE`, `STACKIT_MODEL_NAME`, `STACKIT_EMBEDDING_MODEL` setzen
+- `MAMMOUTH_API_KEY` setzen
+- `MAMMOUTH_MODEL` setzen
+- `EMBEDDING_MODEL` oder `MAMMOUTH_EMBEDDING_MODEL` setzen
+- `AUTH_USERNAME` und `AUTH_PASSWORD` fuer deinen Owner-Zugang setzen
+- `EMPLOYER_USERNAME` und `EMPLOYER_PASSWORD` fuer den eingeschraenkten Arbeitgeber-Zugang setzen
 
-3. Docker starten
+3. Entwicklungsabhängigkeiten installieren
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cd frontend
+npm install
+cd ..
+```
+
+4. Bewerbungsunterlagen im Ordner `data/` ablegen
+
+5. Lokal starten
+
+Backend:
+
+```powershell
+python app.py
+```
+
+Frontend:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+## Docker / Strato
 
 ```powershell
 docker-compose up -d --build
-docker-compose ps
 ```
 
-4. App aufrufen
+Die Anwendung läuft danach auf Port `5000`, Postgres auf `5432`. Für den Strato Linux V-Server solltest du davor einen Reverse Proxy mit TLS betreiben.
 
-- http://localhost:8501
+## Hinweise
 
-## Nutzung
-
-1. Dateien im Streamlit-Admin-Bereich hochladen.
-2. `Batch Job starten` ausfuhren, damit Index und SQL-Tabellen aktualisiert werden.
-3. Im Chat Fragen stellen (RAG + SQL durch Agent-Tools).
-
-## Projektstruktur
-
-- [app.py](app.py): Streamlit UI und Chat-Loop
-- [src/agent.py](src/agent.py): Agent-Prompt und Tool-Konfiguration
-- [src/ingestion.py](src/ingestion.py): Ingestion-Pipeline
-- [src/tools.py](src/tools.py): Agent-Tools
-- [src/database.py](src/database.py): DB-Schema und Chat-Memory
-- [docker-compose.yaml](docker-compose.yaml): App + Postgres/pgvector
+- Die Wissensbasis wird direkt aus `data/` gelesen.
+- Der Reindex läuft standardmäßig beim Start und kann zusätzlich über `POST /api/admin/reindex` ausgelöst werden.
+- Für Embeddings wird ein OpenAI-kompatibler Embedding-Endpunkt vorausgesetzt. Standardmäßig werden `EMBEDDING_*` auf die Mammouth-Konfiguration zurückgeführt, falls du dort einen passenden Embedding-Endpoint nutzt.
+- Owner koennen zwischen freien Mammouth-Textmodellen, dem RAG-Modus und Bildmodellen wechseln.
+- Arbeitgeber werden serverseitig auf den RAG-Modus mit `RAG_CHAT_MODEL` beschraenkt.
+- Zusaetzliche Modelle kannst du ueber `MODEL_CATALOG_JSON` freigeben. Wenn Mammouth fuer dich eine Modell-ID wie `nanobanana` bereitstellt, kannst du sie dort eintragen oder im Owner-Frontend direkt als eigene Modell-ID verwenden.

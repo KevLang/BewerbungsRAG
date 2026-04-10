@@ -1,97 +1,142 @@
+from __future__ import annotations
+
 import json
+import re
 
 from langchain.tools import tool
-from sqlalchemy import text
-from src.database import engine
-from src.config import DATABASE_URL, VECTOR_COLLECTION_NAME, get_embeddings
 from langchain_postgres import PGVector
+from sqlalchemy import text
+
+from src.config import get_embeddings, get_settings
+from src.database import engine
+
+
+_ALLOWED_SQL_PREFIXES = ("select", "with")
+_BLOCKED_SQL_PATTERNS = (
+    r"\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|call|execute|merge)\b",
+    r"\b(pg_catalog|information_schema)\b",
+    r"--",
+    r"/\*",
+    r";\s*\S",
+)
+
+
+def _validate_read_only_sql(sql_query: str) -> str | None:
+    normalized = (sql_query or "").strip()
+    if not normalized:
+        return "Leere SQL-Abfragen sind nicht erlaubt."
+
+    lowered = normalized.lower()
+    if not lowered.startswith(_ALLOWED_SQL_PREFIXES):
+        return "Es sind nur lesende SELECT- oder WITH-Abfragen erlaubt."
+
+    for pattern in _BLOCKED_SQL_PATTERNS:
+        if re.search(pattern, lowered, flags=re.IGNORECASE):
+            return "Die SQL-Abfrage enthaelt nicht erlaubte Anweisungen oder Systemtabellen."
+
+    allowed_tables = ("document_rows", "document_metadata")
+    if not any(table in lowered for table in allowed_tables):
+        return "Die SQL-Abfrage darf nur auf document_rows oder document_metadata zugreifen."
+
+    return None
 
 
 def _format_rag_results(docs) -> str:
     if not docs:
         return ""
     lines = []
-    for d in docs:
-        source = d.metadata.get("source", "unbekannt")
-        lines.append(f"Quelle ({source}): {d.page_content}")
+    for doc in docs:
+        source = doc.metadata.get("source", "unbekannt")
+        title = doc.metadata.get("file_title", source)
+        lines.append(f"Quelle ({title} | {source}): {doc.page_content}")
     return "\n\n".join(lines)
+
+
+def _get_vectorstore() -> PGVector:
+    settings = get_settings()
+    return PGVector(
+        embeddings=get_embeddings(),
+        collection_name=settings.vector_collection_name,
+        connection=settings.database_url,
+    )
+
 
 @tool
 def query_tabular_data(sql_query: str) -> str:
     """
-    Führt eine SQL-Abfrage auf der Tabelle 'document_rows' aus.
-    Wichtig: Die Tabelle hat die Spalten 'id', 'dataset_id' (Dateipfad) und 'row_data' (JSONB).
-    Beispiel: SELECT AVG((row_data->>'revenue')::numeric) FROM document_rows WHERE dataset_id = 'data/file.csv';
+    Fuehrt eine SQL-Abfrage auf der Tabelle 'document_rows' aus.
+    Die Tabelle hat die Spalten 'id', 'dataset_id' und 'row_data' (JSONB).
     """
+    validation_error = _validate_read_only_sql(sql_query)
+    if validation_error:
+        return validation_error
+
     try:
-        with engine.connect() as conn:
-            result = conn.execute(text(sql_query))
-            rows = result.fetchall()
+        with engine.begin() as conn:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            conn.execute(text("SET LOCAL statement_timeout = 5000"))
+            rows = conn.execute(text(sql_query)).fetchall()
             return str(rows)
-    except Exception as e:
-        return f"Fehler bei der SQL-Ausführung: {str(e)}"
+    except Exception as exc:
+        return f"Fehler bei der SQL-Ausfuehrung: {exc}"
+
 
 @tool
 def list_available_documents() -> str:
-    """Ruft alle verfügbaren Dokumente und deren Schemata (für CSV/Excel) aus 'document_metadata' ab."""
+    """Ruft alle verfuegbaren Dokumente und deren Typen aus 'document_metadata' ab."""
     try:
         with engine.connect() as conn:
-            result = conn.execute(
+            rows = conn.execute(
                 text(
-                    "SELECT id, title, doc_type, schema_info "
+                    "SELECT id, title, doc_type, schema_info, updated_at "
                     "FROM document_metadata "
                     "ORDER BY title ASC;"
                 )
-            )
-            rows = result.fetchall()
-            docs = [
-                {
-                    "id": row[0],
-                    "title": row[1],
-                    "doc_type": row[2],
-                    "schema_info": row[3],
-                }
-                for row in rows
-            ]
-            return json.dumps(docs, ensure_ascii=False)
-    except Exception as e:
-        return f"Fehler: {str(e)}"
+            ).fetchall()
+
+        documents = [
+            {
+                "id": row[0],
+                "title": row[1],
+                "doc_type": row[2],
+                "schema_info": row[3],
+                "updated_at": row[4].isoformat() if row[4] else None,
+            }
+            for row in rows
+        ]
+        return json.dumps(documents, ensure_ascii=False)
+    except Exception as exc:
+        return f"Fehler: {exc}"
+
 
 @tool
 def search_knowledge_base(query: str) -> str:
     """Nutze semantische Suche (RAG) auf allen indizierten Text-Chunks."""
-    vectorstore = PGVector(
-        embeddings=get_embeddings(),
-        collection_name=VECTOR_COLLECTION_NAME,
-        connection=DATABASE_URL,
-    )
-    docs = vectorstore.similarity_search(query, k=4)
+    try:
+        docs = _get_vectorstore().similarity_search(query, k=4)
+    except Exception as exc:
+        return f"RAG-Fehler: {exc}"
+
     if not docs:
         return "Keine relevanten Dokumente gefunden."
-
     return _format_rag_results(docs)
 
 
 @tool
 def hybrid_search(query: str) -> str:
     """
-    Führt eine hybride Suche aus:
-    1) Semantische Suche im Vektorindex (RAG)
-    2) Direkte SQL-Textsuche in strukturierten Zeilen (document_rows)
+    Fuehrt eine hybride Suche aus:
+    1) Semantische Suche im Vektorindex
+    2) Direkte SQL-Textsuche in strukturierten Zeilen
     """
     rag_part = ""
     sql_part = ""
 
     try:
-        vectorstore = PGVector(
-            embeddings=get_embeddings(),
-            collection_name=VECTOR_COLLECTION_NAME,
-            connection=DATABASE_URL,
-        )
-        rag_docs = vectorstore.similarity_search(query, k=4)
+        rag_docs = _get_vectorstore().similarity_search(query, k=4)
         rag_part = _format_rag_results(rag_docs)
-    except Exception as e:
-        rag_part = f"RAG-Fehler: {str(e)}"
+    except Exception as exc:
+        rag_part = f"RAG-Fehler: {exc}"
 
     try:
         like_pattern = f"%{query}%"
@@ -107,14 +152,11 @@ def hybrid_search(query: str) -> str:
             ).fetchall()
 
         if rows:
-            formatted_rows = []
-            for dataset_id, row_data in rows:
-                formatted_rows.append(f"Datensatz ({dataset_id}): {row_data}")
-            sql_part = "\n\n".join(formatted_rows)
+            sql_part = "\n\n".join(f"Datensatz ({dataset_id}): {row_data}" for dataset_id, row_data in rows)
         else:
             sql_part = "Keine direkten SQL-Treffer in strukturierten Daten."
-    except Exception as e:
-        sql_part = f"SQL-Fehler: {str(e)}"
+    except Exception as exc:
+        sql_part = f"SQL-Fehler: {exc}"
 
     if not rag_part and not sql_part:
         return "Keine relevanten Ergebnisse in RAG oder SQL gefunden."
@@ -130,9 +172,10 @@ def hybrid_search(query: str) -> str:
 @tool
 def get_file_contents(file_id: str) -> str:
     """
-    Gibt den gesamten indizierten Text für eine Datei zurück.
-    file_id entspricht dem Dateipfad in den Metadaten.
+    Gibt den gesamten indizierten Text fuer eine Datei zurueck.
+    file_id entspricht dem relativen Dateipfad in den Metadaten.
     """
+    settings = get_settings()
     sql = text(
         "SELECT string_agg(e.document, ' ') AS document_text "
         "FROM langchain_pg_embedding e "
@@ -143,10 +186,13 @@ def get_file_contents(file_id: str) -> str:
 
     try:
         with engine.connect() as conn:
-            result = conn.execute(sql, {"collection_name": VECTOR_COLLECTION_NAME, "file_id": file_id})
-            row = result.fetchone()
-            if not row or not row[0]:
-                return "Kein Dokumentinhalt für diese file_id gefunden."
-            return row[0]
-    except Exception as e:
-        return f"Fehler beim Laden des Dokumentinhalts: {str(e)}"
+            row = conn.execute(
+                sql,
+                {"collection_name": settings.vector_collection_name, "file_id": file_id},
+            ).fetchone()
+
+        if not row or not row[0]:
+            return "Kein Dokumentinhalt fuer diese file_id gefunden."
+        return row[0]
+    except Exception as exc:
+        return f"Fehler beim Laden des Dokumentinhalts: {exc}"
