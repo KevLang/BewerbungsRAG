@@ -12,6 +12,7 @@ Environment="PATH=__VENV_DIR__/bin"
 Environment="PYTHONUNBUFFERED=1"
 Environment="PYTHONDONTWRITEBYTECODE=1"
 EnvironmentFile=__ENV_FILE__
+EnvironmentFile=-__SECRETS_ENV_FILE__
 ExecStart=__VENV_DIR__/bin/gunicorn --workers __GUNICORN_WORKERS__ --bind __GUNICORN_BIND__ app:app
 Restart=always
 RestartSec=5

@@ -10,6 +10,7 @@ from uuid import uuid4
 from flask import Flask, jsonify, request, send_file, send_from_directory, session
 from flask_cors import CORS
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.utils import secure_filename
 
 from src.auth import AuthUser, authenticate, create_managed_user, get_user, list_managed_users, serialize_user
 from src.chat import ask_question, create_session, get_messages, get_session, list_sessions
@@ -36,7 +37,7 @@ app.config["SECRET_KEY"] = settings.secret_key
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = settings.session_cookie_secure
-app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = settings.max_upload_bytes
 
 if settings.cors_origins:
     CORS(app, supports_credentials=True, resources={r"/api/*": {"origins": settings.cors_origins}})
@@ -60,6 +61,11 @@ def _profile_image_path() -> Path | None:
     for suffix in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
         generic.extend(settings.data_dir.glob(suffix))
     return sorted(generic)[0] if generic else None
+
+
+def _allowed_file(filename: str) -> bool:
+    extension = Path(filename).suffix.lower().lstrip(".")
+    return bool(extension and extension in settings.allowed_extensions)
 
 
 def _current_user():
@@ -156,6 +162,7 @@ def health():
                 "default_mode": settings.owner_default_mode,
                 "rag_chat_model": settings.rag_chat_model,
                 "documents_index": get_state("documents_index"),
+                "mammouth_api_key_configured": bool(settings.mammouth_api_key),
             }
         )
     return jsonify(payload)
@@ -168,6 +175,11 @@ def add_security_headers(response):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
+
+
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    return jsonify({"error": f"Upload exceeds the maximum size of {app.config['MAX_CONTENT_LENGTH']} bytes."}), 413
 
 
 @app.post("/api/auth/login")
@@ -312,7 +324,75 @@ def models(user: AuthUser):
 @app.post("/api/admin/reindex")
 @owner_required
 def admin_reindex(user):
-    return jsonify(run_batch_ingestion())
+    try:
+        return jsonify(run_batch_ingestion())
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.get("/api/admin/system-status")
+@owner_required
+def admin_system_status(user):
+    return jsonify(
+        {
+            "mammouth_api_key_configured": bool(settings.mammouth_api_key),
+            "secrets_env_file": settings.secrets_env_file,
+            "data_dir": str(settings.data_dir),
+            "allowed_extensions": list(settings.allowed_extensions),
+            "max_upload_bytes": app.config["MAX_CONTENT_LENGTH"],
+        }
+    )
+
+
+@app.post("/api/admin/documents/upload")
+@owner_required
+def admin_upload_documents(user):
+    uploads = request.files.getlist("files")
+    if not uploads:
+        return jsonify({"error": "No files uploaded."}), 400
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    uploaded: list[dict[str, str]] = []
+    errors: list[dict[str, str]] = []
+
+    for upload in uploads:
+        original_name = Path(upload.filename or "").name
+        if not original_name:
+            errors.append({"file": "", "error": "Empty filename."})
+            continue
+
+        safe_name = secure_filename(original_name)
+        if not safe_name:
+            errors.append({"file": original_name, "error": "Filename is invalid."})
+            continue
+
+        if not _allowed_file(safe_name):
+            errors.append({"file": original_name, "error": "File extension is not allowed."})
+            continue
+
+        target_path = settings.data_dir / safe_name
+        upload.save(target_path)
+        uploaded.append(
+            {
+                "file": safe_name,
+                "relative_path": target_path.relative_to(settings.project_root).as_posix(),
+            }
+        )
+
+    if not uploaded and errors:
+        return jsonify({"error": "No valid files uploaded.", "errors": errors}), 400
+
+    return (
+        jsonify(
+            {
+                "uploaded": uploaded,
+                "errors": errors,
+                "documents": list_documents(),
+                "documents_index": get_state("documents_index"),
+            }
+        ),
+        201,
+    )
 
 
 @app.get("/api/admin/users")

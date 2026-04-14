@@ -205,6 +205,15 @@ button:disabled {
   grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr) auto;
 }
 
+.owner-sidebar {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr) auto;
+}
+
+.employer-sidebar {
+  align-content: start;
+  grid-template-rows: auto auto auto auto;
+}
+
 .chat-stage {
   padding: 24px;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -247,12 +256,16 @@ button:disabled {
 
 .profile-image {
   width: 100%;
-  max-width: 220px;
+  max-width: 180px;
   aspect-ratio: 4 / 5;
   object-fit: cover;
   border-radius: 24px;
   border: 1px solid var(--line);
   box-shadow: 0 12px 30px rgba(17, 24, 39, 0.12);
+}
+
+.employer-card .profile-image {
+  justify-self: start;
 }
 
 .employer-summary {
@@ -286,6 +299,16 @@ button:disabled {
   gap: 10px;
 }
 
+.owner-knowledge-panel {
+  gap: 14px;
+  max-height: 460px;
+}
+
+.employer-sidebar .session-panel,
+.employer-sidebar .knowledge-panel {
+  max-height: none;
+}
+
 .user-admin-panel {
   display: grid;
   gap: 14px;
@@ -296,6 +319,12 @@ button:disabled {
 
 .knowledge-panel p {
   margin: 0;
+  line-height: 1.45;
+}
+
+.knowledge-meta {
+  display: grid;
+  gap: 6px;
 }
 
 .session-list,
@@ -315,6 +344,36 @@ button:disabled {
 
 .doc-list {
   margin-top: 12px;
+}
+
+.upload-form {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px dashed var(--line-strong);
+  background: rgba(247, 250, 255, 0.9);
+}
+
+.file-input {
+  display: grid;
+  gap: 8px;
+}
+
+.file-input span {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.secondary-button {
+  align-self: start;
 }
 
 .session-item,
@@ -509,14 +568,35 @@ button:disabled {
 
 .composer-sticky {
   position: sticky;
-  bottom: 16px;
-  z-index: 2;
-  padding: 16px;
+  bottom: 20px;
+  z-index: 5;
+  padding: 18px 18px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 18px 40px rgba(17, 24, 39, 0.1);
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 24px 48px rgba(17, 24, 39, 0.14);
   margin-top: 12px;
+}
+
+.composer-sticky textarea {
+  min-height: 24px;
+  max-height: 180px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  line-height: 1.5;
+  overflow-y: auto;
+  resize: none;
+}
+
+.composer-sticky textarea:focus {
+  border: none;
+  box-shadow: none;
+}
+
+.composer-sticky .composer-footer {
+  margin-top: 8px;
 }
 
 .error-text {

@@ -18,6 +18,8 @@ ENV_TEMPLATE="$APP_DIR/.env.example"
 SYSTEMD_SERVICE_NAME="${SYSTEMD_SERVICE_NAME:-flask_app}"
 SYSTEMD_SERVICE_PATH="/etc/systemd/system/${SYSTEMD_SERVICE_NAME}.service"
 SYSTEMD_TEMPLATE="$APP_DIR/deploy/systemd/flask_app.service"
+SECRETS_ENV_DIR="${SECRETS_ENV_DIR:-/etc/${APP_NAME}}"
+SECRETS_ENV_FILE="${SECRETS_ENV_FILE:-${SECRETS_ENV_DIR}/${SYSTEMD_SERVICE_NAME}.secrets}"
 NGINX_SITE_NAME="${NGINX_SITE_NAME:-$DOMAIN}"
 NGINX_SITE_PATH="/etc/nginx/sites-available/${NGINX_SITE_NAME}"
 NGINX_SITE_LINK="/etc/nginx/sites-enabled/${NGINX_SITE_NAME}"
@@ -45,6 +47,7 @@ AUTH_PASSWORD_HASH_INPUT="${AUTH_PASSWORD_HASH:-}"
 EMPLOYER_USERNAME_INPUT="${EMPLOYER_USERNAME:-arbeitgeber}"
 EMPLOYER_PASSWORD_INPUT="${EMPLOYER_PASSWORD:-}"
 EMPLOYER_PASSWORD_HASH_INPUT="${EMPLOYER_PASSWORD_HASH:-}"
+MAMMOUTH_API_KEY_INPUT="${MAMMOUTH_API_KEY:-}"
 DEFAULT_OWNER="$(stat -c '%U' "$APP_DIR" 2>/dev/null || printf 'root')"
 APP_USER="${APP_USER:-${SUDO_USER:-$DEFAULT_OWNER}}"
 APP_GROUP="${APP_GROUP:-$(id -gn "$APP_USER")}"
@@ -124,27 +127,41 @@ escape_sql_literal() {
     printf '%s' "${1//\'/\'\'}"
 }
 
-upsert_env() {
-    local key="$1"
-    local value="$2"
+upsert_env_file() {
+    local file_path="$1"
+    local key="$2"
+    local value="$3"
     local escaped
     escaped="$(escape_sed "$value")"
 
-    if grep -qE "^${key}=" "$ENV_FILE"; then
-        sed -i "s|^${key}=.*|${key}=${escaped}|" "$ENV_FILE"
+    if [[ ! -f "$file_path" ]]; then
+        touch "$file_path"
+    fi
+
+    if grep -qE "^${key}=" "$file_path"; then
+        sed -i "s|^${key}=.*|${key}=${escaped}|" "$file_path"
     else
-        printf '%s=%s\n' "$key" "$value" >>"$ENV_FILE"
+        printf '%s=%s\n' "$key" "$value" >>"$file_path"
     fi
 }
 
-read_env_value() {
-    local key="$1"
+upsert_env() {
+    upsert_env_file "$ENV_FILE" "$1" "$2"
+}
 
-    if [[ ! -f "$ENV_FILE" ]]; then
+read_env_value_from_file() {
+    local file_path="$1"
+    local key="$2"
+
+    if [[ ! -f "$file_path" ]]; then
         return 0
     fi
 
-    grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' || true
+    grep -E "^${key}=" "$file_path" | tail -n 1 | cut -d= -f2- | tr -d '\r' || true
+}
+
+read_env_value() {
+    read_env_value_from_file "$ENV_FILE" "$1"
 }
 
 load_existing_runtime_settings() {
@@ -320,6 +337,17 @@ prepare_directories() {
     chown -R "$APP_USER:$APP_GROUP" "$APP_DIR/data"
 }
 
+prepare_secrets_env_file() {
+    install -d -m 755 "$SECRETS_ENV_DIR"
+    touch "$SECRETS_ENV_FILE"
+    chmod 600 "$SECRETS_ENV_FILE"
+    chown root:root "$SECRETS_ENV_FILE"
+
+    if [[ -n "$MAMMOUTH_API_KEY_INPUT" ]]; then
+        upsert_env_file "$SECRETS_ENV_FILE" "MAMMOUTH_API_KEY" "$MAMMOUTH_API_KEY_INPUT"
+    fi
+}
+
 ensure_env_password() {
     local username_key="$1"
     local password_key="$2"
@@ -463,6 +491,7 @@ render_template() {
         -e "s|__APP_DIR__|$(escape_sed "$APP_DIR")|g" \
         -e "s|__VENV_DIR__|$(escape_sed "$VENV_DIR")|g" \
         -e "s|__ENV_FILE__|$(escape_sed "$ENV_FILE")|g" \
+        -e "s|__SECRETS_ENV_FILE__|$(escape_sed "$SECRETS_ENV_FILE")|g" \
         -e "s|__GUNICORN_WORKERS__|$(escape_sed "$GUNICORN_WORKERS")|g" \
         -e "s|__GUNICORN_BIND__|$(escape_sed "$GUNICORN_BIND")|g" \
         -e "s|__WEB_ROOT__|$(escape_sed "$WEB_ROOT")|g" \
@@ -574,8 +603,8 @@ verify_runtime() {
 }
 
 post_deploy_notice() {
-    if grep -q '^MAMMOUTH_API_KEY=$' "$ENV_FILE"; then
-        log "Hinweis: MAMMOUTH_API_KEY ist leer. Chat, OCR und Embeddings funktionieren erst nach dem Setzen des API-Keys."
+    if [[ -z "$(read_env_value_from_file "$SECRETS_ENV_FILE" "MAMMOUTH_API_KEY")" ]]; then
+        log "Hinweis: MAMMOUTH_API_KEY ist nicht gesetzt. Lege ihn in $SECRETS_ENV_FILE ab und starte flask_app neu."
     fi
 
     if [[ "$SECRETS_GENERATED" -eq 1 ]]; then
@@ -605,6 +634,7 @@ main() {
     sync_repository
     prepare_directories
     prepare_env_file
+    prepare_secrets_env_file
     setup_python
     hash_configured_passwords
     build_frontend

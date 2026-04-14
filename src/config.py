@@ -29,6 +29,36 @@ def _get_str(name: str, default: str = "") -> str:
     return value if value else default
 
 
+def _get_secret(name: str, default: str = "") -> str:
+    direct = os.getenv(name)
+    if direct is not None and direct.strip():
+        return direct.strip()
+
+    secret_file = os.getenv(f"{name}_FILE")
+    if secret_file:
+        try:
+            value = Path(secret_file).read_text(encoding="utf-8").strip()
+        except OSError:
+            return default
+        return value or default
+
+    return default
+
+
+def _get_profile_name() -> str:
+    value = _get_str("PROFILE_NAME", "Kevin Langenmair")
+    return "Kevin Langenmair" if value == "Max Mustermann" else value
+
+
+def _get_profile_tagline() -> str:
+    value = _get_str("PROFILE_TAGLINE", "Technikaffin&Lösungsorientiert")
+    legacy_values = {
+        "AI Engineer",
+        "AI Engineer, Product Builder und technischer Sparringspartner",
+    }
+    return "Technikaffin&Lösungsorientiert" if value in legacy_values else value
+
+
 @dataclass(frozen=True)
 class Settings:
     project_root: Path
@@ -38,6 +68,7 @@ class Settings:
     vector_collection_name: str
     secret_key: str
     session_cookie_secure: bool
+    secrets_env_file: str
     mammouth_api_base: str
     mammouth_public_models_url: str
     mammouth_api_key: str
@@ -67,6 +98,7 @@ class Settings:
     max_context_chunks: int
     max_history_messages: int
     auto_reindex_on_startup: bool
+    max_upload_bytes: int
     cors_origins: list[str]
     allowed_extensions: tuple[str, ...]
 
@@ -78,14 +110,15 @@ def get_settings() -> Settings:
     frontend_dist = Path(os.getenv("FRONTEND_DIST", project_root / "frontend" / "dist")).resolve()
     db_url = _get_str("DATABASE_URL", "postgresql+psycopg://gleit_user:change-me-db-password@localhost:5432/gleit_db")
     mammouth_api_base = _get_str("MAMMOUTH_API_BASE", "https://api.mammouth.ai/v1").rstrip("/")
-    mammouth_api_key = _get_str("MAMMOUTH_API_KEY", "")
+    mammouth_api_key = _get_secret("MAMMOUTH_API_KEY", "")
     mammouth_embedding_model = _get_str("MAMMOUTH_EMBEDDING_MODEL", "")
 
     data_dir.mkdir(parents=True, exist_ok=True)
 
     embedding_api_base = _get_str("EMBEDDING_API_BASE", mammouth_api_base).rstrip("/")
-    embedding_api_key = _get_str("EMBEDDING_API_KEY", mammouth_api_key)
+    embedding_api_key = _get_secret("EMBEDDING_API_KEY", mammouth_api_key)
     embedding_model = _get_str("EMBEDDING_MODEL", mammouth_embedding_model)
+    max_upload_mb = max(int(os.getenv("MAX_UPLOAD_MB", "25")), 1)
 
     return Settings(
         project_root=project_root,
@@ -95,6 +128,7 @@ def get_settings() -> Settings:
         vector_collection_name=_get_str("VECTOR_COLLECTION_NAME", "gleit_rag"),
         secret_key=os.getenv("SECRET_KEY", "change-this-in-production"),
         session_cookie_secure=_get_bool("SESSION_COOKIE_SECURE", False),
+        secrets_env_file=_get_str("SECRETS_ENV_FILE", "/etc/gleit/flask_app.secrets"),
         mammouth_api_base=mammouth_api_base,
         mammouth_public_models_url=_get_str("MAMMOUTH_PUBLIC_MODELS_URL", "https://api.mammouth.ai/public/models"),
         mammouth_api_key=mammouth_api_key,
@@ -112,8 +146,8 @@ def get_settings() -> Settings:
         employer_password=_get_str("EMPLOYER_PASSWORD", "") or None,
         employer_password_hash=_get_str("EMPLOYER_PASSWORD_HASH", "") or None,
         auth_users_json=_get_str("AUTH_USERS_JSON", "") or None,
-        profile_name=_get_str("PROFILE_NAME", "Max Mustermann"),
-        profile_tagline=_get_str("PROFILE_TAGLINE", "AI Engineer"),
+        profile_name=_get_profile_name(),
+        profile_tagline=_get_profile_tagline(),
         profile_system_context=_get_str(
             "PROFILE_SYSTEM_CONTEXT",
             "Beantworte Fragen nur auf Basis der hinterlegten Bewerbungsunterlagen.",
@@ -127,6 +161,7 @@ def get_settings() -> Settings:
         max_context_chunks=int(os.getenv("MAX_CONTEXT_CHUNKS", "5")),
         max_history_messages=int(os.getenv("MAX_HISTORY_MESSAGES", "6")),
         auto_reindex_on_startup=_get_bool("AUTO_REINDEX_ON_STARTUP", False),
+        max_upload_bytes=max_upload_mb * 1024 * 1024,
         cors_origins=_get_list("CORS_ORIGINS"),
         allowed_extensions=tuple(
             ext.strip().lower()

@@ -1,11 +1,12 @@
-const defaultHeaders = {
-  "Content-Type": "application/json",
-};
-
 async function request(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
   const response = await fetch(path, {
     credentials: "include",
-    headers: defaultHeaders,
+    headers,
     ...options,
   });
 
@@ -13,7 +14,10 @@ async function request(path, options = {}) {
   const payload = isJson ? await response.json() : null;
 
   if (!response.ok) {
-    throw new Error(payload?.error || `Request failed with status ${response.status}`);
+    const error = new Error(payload?.error || `Request failed with status ${response.status}`);
+    error.status = response.status;
+    error.payload = payload;
+    throw error;
   }
 
   return payload;
@@ -34,6 +38,19 @@ export const api = {
   documents: () => request("/api/documents"),
   models: () => request("/api/models"),
   adminUsers: () => request("/api/admin/users"),
+  systemStatus: () => request("/api/admin/system-status"),
+  reindex: () =>
+    request("/api/admin/reindex", {
+      method: "POST",
+    }),
+  uploadDocuments: (files) => {
+    const formData = new FormData();
+    files.forEach((file) => formData.append("files", file));
+    return request("/api/admin/documents/upload", {
+      method: "POST",
+      body: formData,
+    });
+  },
   createUser: (username, password, role, displayName) =>
     request("/api/admin/users", {
       method: "POST",

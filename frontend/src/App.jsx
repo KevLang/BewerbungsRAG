@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 
 function formatDate(value) {
   if (!value) {
     return "unbekannt";
   }
+
   return new Date(value).toLocaleString("de-DE", {
     dateStyle: "short",
     timeStyle: "short",
@@ -20,7 +21,20 @@ function familyLabel(family) {
     rag: "RAG",
     image: "Bilder",
   };
+
   return labels[family] || family;
+}
+
+function formatBytes(value) {
+  if (!value) {
+    return "unbekannt";
+  }
+
+  if (value < 1024 * 1024) {
+    return `${Math.round(value / 1024)} KB`;
+  }
+
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function LoginView({ onLogin, loading, error }) {
@@ -35,7 +49,7 @@ function LoginView({ onLogin, loading, error }) {
   return (
     <main className="login-shell">
       <section className="login-card">
-        <p className="eyebrow">GESCHÜTZTER ZUGANG</p>
+        <p className="eyebrow">GESCHUETZTER ZUGANG</p>
         <h1>Bewerbungs-Chat</h1>
         <p className="intro">
           Owner erhalten ein flexibles Mammouth-Frontend. Arbeitgeber erhalten einen dokumentbasierten RAG-Zugang.
@@ -55,7 +69,7 @@ function LoginView({ onLogin, loading, error }) {
             />
           </label>
           <button type="submit" disabled={loading}>
-            {loading ? "Anmeldung läuft..." : "Anmelden"}
+            {loading ? "Anmeldung laeuft..." : "Anmelden"}
           </button>
         </form>
         {error ? <p className="error-text">{error}</p> : null}
@@ -189,6 +203,98 @@ function OwnerUserPanel({ users, onCreate, loading }) {
   );
 }
 
+function OwnerKnowledgePanel({
+  documents,
+  indexStatus,
+  uploadLoading,
+  reindexLoading,
+  systemStatus,
+  feedback,
+  onUpload,
+  onReindex,
+}) {
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const inputRef = useRef(null);
+
+  const accept = (systemStatus?.allowed_extensions || []).map((extension) => `.${extension}`).join(",");
+
+  const submitUpload = async (event) => {
+    event.preventDefault();
+    if (!selectedFiles.length || uploadLoading) {
+      return;
+    }
+
+    await onUpload(selectedFiles);
+    setSelectedFiles([]);
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className="panel knowledge-panel owner-knowledge-panel">
+      <div className="panel-header">
+        <h2>Wissensbasis</h2>
+        <button className="ghost-button" onClick={onReindex} disabled={reindexLoading}>
+          {reindexLoading ? "Indexiert..." : "Embedding-Run"}
+        </button>
+      </div>
+      <div className="knowledge-meta">
+        <p className="muted">
+          Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
+        </p>
+        <p className="muted">
+          Dokumente: {indexStatus?.document_count ?? documents.length} | Chunks: {indexStatus?.chunk_count ?? 0}
+        </p>
+        <p className={systemStatus?.mammouth_api_key_configured ? "muted" : "error-text"}>
+          {systemStatus?.mammouth_api_key_configured ? "Mammouth API-Key ist gesetzt." : "Mammouth API-Key fehlt."}
+        </p>
+        {!systemStatus?.mammouth_api_key_configured ? (
+          <p className="muted">
+            Server-Secret setzen in <code>{systemStatus?.secrets_env_file || "/etc/gleit/flask_app.secrets"}</code> mit
+            <code> MAMMOUTH_API_KEY=...</code>, danach <code>sudo systemctl restart flask_app</code>.
+          </p>
+        ) : null}
+      </div>
+
+      <form className="upload-form" onSubmit={submitUpload}>
+        <label className="file-input">
+          <span>Neue Unterlagen hochladen</span>
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept={accept}
+            onChange={(event) => setSelectedFiles(Array.from(event.target.files || []))}
+          />
+        </label>
+        <div className="upload-actions">
+          <button type="submit" disabled={!selectedFiles.length || uploadLoading}>
+            {uploadLoading ? "Upload läuft..." : "Dateien hochladen"}
+          </button>
+          <span className="muted">
+            {selectedFiles.length
+              ? `${selectedFiles.length} Datei(en) ausgewählt, max. ${formatBytes(systemStatus?.max_upload_bytes)}`
+              : `Erlaubte Formate: ${(systemStatus?.allowed_extensions || []).join(", ")}`}
+          </span>
+        </div>
+      </form>
+
+      {feedback ? <p className={feedback.kind === "error" ? "error-text" : "muted"}>{feedback.text}</p> : null}
+
+      <div className="doc-list">
+        {documents.map((document) => (
+          <div key={document.id} className="doc-item">
+            <strong>{document.title}</strong>
+            <span>{document.relative_path}</span>
+          </div>
+        ))}
+        {!documents.length ? <p className="muted">Keine Dokumente indiziert.</p> : null}
+      </div>
+    </div>
+  );
+}
+
 function MessageItem({ message, isOwner }) {
   const images = message.metadata?.images || [];
   const sourceSummary = message.metadata?.source_summary || "";
@@ -240,11 +346,17 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [uploadLoading, setUploadLoading] = useState(false);
+  const [reindexLoading, setReindexLoading] = useState(false);
   const [models, setModels] = useState([]);
+  const [systemStatus, setSystemStatus] = useState(null);
+  const [adminFeedback, setAdminFeedback] = useState(null);
   const [selectedFamily, setSelectedFamily] = useState("flagship");
   const [selectedModel, setSelectedModel] = useState("");
+  const composerRef = useRef(null);
 
   const isOwner = user?.role === "owner";
+  const employerProfileImageUrl = !isOwner ? profile.profile_image_url || "/profile-image.png" : null;
 
   const ownerModelOptions = useMemo(() => models.filter((model) => model.owner_access !== false), [models]);
 
@@ -279,14 +391,51 @@ function App() {
     setSelectedModel(fallback?.id || "");
   }
 
+  function resetWorkspaceState() {
+    setUser(null);
+    setManagedUsers([]);
+    setDocuments([]);
+    setIndexStatus(null);
+    setSessions([]);
+    setActiveSessionId(null);
+    setMessages([]);
+    setModels([]);
+    setSystemStatus(null);
+    setAdminFeedback(null);
+    setSelectedFamily("flagship");
+    setSelectedModel("");
+    setDraft("");
+  }
+
+  function handleRequestError(requestError) {
+    if (requestError?.status === 401) {
+      resetWorkspaceState();
+      setError("Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.");
+      return true;
+    }
+
+    setError(requestError.message);
+    return false;
+  }
+
+  function resizeComposer(element) {
+    if (!element) {
+      return;
+    }
+
+    element.style.height = "0px";
+    element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+  }
+
   async function loadWorkspace(preferredSessionId = null, roleOverride = null) {
     const role = roleOverride || user?.role;
     const ownerView = role === "owner";
     setWorkspaceLoading(true);
+
     try {
       const baseCalls = [api.health(), api.sessions(), api.models()];
       if (ownerView) {
-        baseCalls.push(api.documents(), api.adminUsers());
+        baseCalls.push(api.documents(), api.adminUsers(), api.systemStatus());
       }
 
       const results = await Promise.all(baseCalls);
@@ -295,6 +444,7 @@ function App() {
       const modelsPayload = results[2];
       const docsPayload = ownerView ? results[3] : null;
       const usersPayload = ownerView ? results[4] : null;
+      const systemPayload = ownerView ? results[5] : null;
 
       setProfile({
         profile_name: health.profile_name,
@@ -303,10 +453,13 @@ function App() {
       });
       setModels(modelsPayload.models || []);
       setSessions(sessionsPayload.sessions || []);
+
       if (ownerView) {
         setManagedUsers(usersPayload?.users || []);
+        setSystemStatus(systemPayload || null);
       } else {
         setManagedUsers([]);
+        setSystemStatus(null);
       }
 
       const availableModels = modelsPayload.models || [];
@@ -327,6 +480,7 @@ function App() {
 
       const chosenSessionId = preferredSessionId || sessionsPayload.sessions?.[0]?.id || null;
       setActiveSessionId(chosenSessionId);
+
       if (chosenSessionId) {
         const [messagesPayload, sessionPayload] = await Promise.all([api.messages(chosenSessionId), api.session(chosenSessionId)]);
         setMessages(messagesPayload.messages || []);
@@ -334,6 +488,10 @@ function App() {
       } else {
         setMessages([]);
       }
+      return true;
+    } catch (workspaceError) {
+      handleRequestError(workspaceError);
+      return false;
     } finally {
       setWorkspaceLoading(false);
     }
@@ -343,6 +501,7 @@ function App() {
     async function bootstrap() {
       try {
         const me = await api.me();
+
         if (me.authenticated) {
           setUser(me.user);
           setProfile({
@@ -361,7 +520,7 @@ function App() {
           await loadWorkspace(null, me.user.role);
         }
       } catch (bootstrapError) {
-        setError(bootstrapError.message);
+        handleRequestError(bootstrapError);
       } finally {
         setBooting(false);
       }
@@ -373,9 +532,11 @@ function App() {
   const handleLogin = async (username, password) => {
     setAuthLoading(true);
     setError("");
+
     try {
       const payload = await api.login(username, password);
       setUser(payload.user);
+
       const me = await api.me();
       setModels(me.models || []);
       setManagedUsers(me.managed_users || []);
@@ -392,7 +553,7 @@ function App() {
       );
       await loadWorkspace(null, payload.user.role);
     } catch (loginError) {
-      setError(loginError.message);
+      handleRequestError(loginError);
     } finally {
       setAuthLoading(false);
       setBooting(false);
@@ -400,42 +561,101 @@ function App() {
   };
 
   const handleLogout = async () => {
-    await api.logout();
-    setUser(null);
-    setManagedUsers([]);
-    setSessions([]);
-    setMessages([]);
-    setDocuments([]);
-    setModels([]);
-    setActiveSessionId(null);
-    setDraft("");
+    try {
+      await api.logout();
+    } finally {
+      resetWorkspaceState();
+      setError("");
+    }
   };
 
   const handleCreateUser = async ({ username, displayName, password, role }) => {
     setUserCreateLoading(true);
     setError("");
+
     try {
       const payload = await api.createUser(username, password, role, displayName);
       setManagedUsers(payload.users || []);
     } catch (createError) {
-      setError(createError.message);
+      handleRequestError(createError);
     } finally {
       setUserCreateLoading(false);
     }
   };
 
   const handleSessionSelect = async (sessionId) => {
-    setActiveSessionId(sessionId);
-    const [messagesPayload, sessionPayload] = await Promise.all([api.messages(sessionId), api.session(sessionId)]);
-    setMessages(messagesPayload.messages || []);
-    applyModelSelection(sessionPayload.chat_mode || "chat", sessionPayload.selected_model || "");
+    setError("");
+
+    try {
+      setActiveSessionId(sessionId);
+      const [messagesPayload, sessionPayload] = await Promise.all([api.messages(sessionId), api.session(sessionId)]);
+      setMessages(messagesPayload.messages || []);
+      applyModelSelection(sessionPayload.chat_mode || "chat", sessionPayload.selected_model || "");
+    } catch (sessionError) {
+      handleRequestError(sessionError);
+    }
   };
 
   const handleNewSession = async () => {
-    const payload = await api.createSession("Neue Unterhaltung", activeMode, activeModel);
-    setSessions((current) => [payload, ...current]);
-    setActiveSessionId(payload.id);
-    setMessages([]);
+    setError("");
+
+    try {
+      const payload = await api.createSession("Neue Unterhaltung", activeMode, activeModel);
+      setSessions((current) => [payload, ...current]);
+      setActiveSessionId(payload.id);
+      setMessages([]);
+    } catch (sessionError) {
+      handleRequestError(sessionError);
+    }
+  };
+
+  const handleUploadDocuments = async (files) => {
+    setAdminFeedback(null);
+    setError("");
+    setUploadLoading(true);
+
+    try {
+      const payload = await api.uploadDocuments(files);
+      const refreshed = await loadWorkspace(activeSessionId, user?.role);
+      if (refreshed) {
+        setAdminFeedback({
+          kind: payload.errors?.length ? "info" : "success",
+          text:
+            payload.errors?.length
+              ? `${payload.uploaded?.length || 0} Datei(en) gespeichert, ${payload.errors.length} Datei(en) übersprungen.`
+              : `${payload.uploaded?.length || 0} Datei(en) erfolgreich hochgeladen.`,
+        });
+      }
+    } catch (uploadError) {
+      if (!handleRequestError(uploadError)) {
+        setAdminFeedback({ kind: "error", text: uploadError.message });
+      }
+    } finally {
+      setUploadLoading(false);
+    }
+  };
+
+  const handleReindex = async () => {
+    setAdminFeedback(null);
+    setError("");
+    setReindexLoading(true);
+
+    try {
+      const payload = await api.reindex();
+      const refreshed = await loadWorkspace(activeSessionId, user?.role);
+      if (refreshed) {
+        setAdminFeedback({
+          kind: "success",
+          text: `Indexlauf abgeschlossen. ${payload.document_count || 0} Dokumente und ${payload.chunk_count || 0} Chunks verarbeitet.`,
+        });
+      }
+    } catch (reindexError) {
+      if (!handleRequestError(reindexError)) {
+        setAdminFeedback({ kind: "error", text: reindexError.message });
+      }
+    } finally {
+      setReindexLoading(false);
+    }
   };
 
   const handleSend = async (event) => {
@@ -479,9 +699,9 @@ function App() {
       setMessages((current) => [...current, assistantMessage]);
       await loadWorkspace(payload.session_id);
     } catch (chatError) {
-      setError(chatError.message);
       setMessages((current) => current.filter((message) => message.id !== optimisticUserMessage.id));
       setDraft(question);
+      handleRequestError(chatError);
     } finally {
       setChatLoading(false);
     }
@@ -499,6 +719,10 @@ function App() {
     }
   }, [selectedFamily, selectedModel, ownerModelOptions, isOwner]);
 
+  useEffect(() => {
+    resizeComposer(composerRef.current);
+  }, [draft]);
+
   if (booting) {
     return <main className="loading-shell">Lade Anwendung...</main>;
   }
@@ -509,24 +733,23 @@ function App() {
 
   return (
     <main className={isOwner ? "app-shell owner-layout" : "app-shell employer-layout"}>
-      <aside className="sidebar">
+      <aside className={isOwner ? "sidebar owner-sidebar" : "sidebar employer-sidebar"}>
         <div className={isOwner ? "brand-card" : "brand-card employer-card"}>
           <div className="badge-row">
             <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "OWNER WORKSPACE" : "ARBEITGEBER-ZUGANG"}</p>
           </div>
-          {profile.profile_image_url && !isOwner ? (
-            <img className="profile-image" src={profile.profile_image_url} alt={profile.profile_name || "Profilbild"} />
+          {employerProfileImageUrl ? (
+            <img className="profile-image" src={employerProfileImageUrl} alt={profile.profile_name || "Profilbild"} />
           ) : null}
-          <h1>{profile.profile_name || "Profil"}</h1>
-          <p className="muted">{profile.profile_tagline}</p>
+          <h1>{profile.profile_name || "Kevin Langenmair"}</h1>
+          <p className="muted">{profile.profile_tagline || "Technikaffin&Lösungsorientiert"}</p>
           {isOwner ? (
             <p className="muted">Angemeldet als {user.display_name}</p>
           ) : (
             <div className="employer-summary">
-              <p>Dokumentbasierte Auskunft zu Berufserfahrung, Projekten, Skills und Arbeitsweise.</p>
-              <p>Antworten werden ausschließlich aus den hinterlegten Bewerbungsunterlagen erzeugt.</p>
               <p className="disclaimer">
-                Hinweis: Trotz dokumentbasierter Auswertung kann wegen möglicher Halluzinationen der Modelle keine hundertprozentige Garantie für die Richtigkeit aller Angaben gegeben werden.
+                Hinweis: Trotz dokumentbasierter Auswertung kann wegen möglicher Halluzinationen der Modelle keine
+                hundertprozentige Garantie für die Richtigkeit aller Angaben gegeben werden.
               </p>
               <p>Angemeldet als {user.display_name}</p>
             </div>
@@ -541,28 +764,28 @@ function App() {
           isOwner={isOwner}
         />
 
-        <div className="panel knowledge-panel">
-          <h2>Wissensbasis</h2>
-          <p className="muted">
-            Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
-          </p>
-          <p className="muted">
-            Dokumente: {indexStatus?.document_count ?? documents.length} | Chunks: {indexStatus?.chunk_count ?? 0}
-          </p>
-          {isOwner ? (
-            <div className="doc-list">
-              {documents.map((document) => (
-                <div key={document.id} className="doc-item">
-                  <strong>{document.title}</strong>
-                  <span>{document.relative_path}</span>
-                </div>
-              ))}
-              {!documents.length ? <p className="muted">Keine Dokumente indiziert.</p> : null}
-            </div>
-          ) : (
-            <p className="muted">Der Arbeitgeberzugang zeigt nur dokumentgestützte Antworten und keine internen Quelldetails.</p>
-          )}
-        </div>
+        {isOwner ? (
+          <OwnerKnowledgePanel
+            documents={documents}
+            indexStatus={indexStatus}
+            uploadLoading={uploadLoading}
+            reindexLoading={reindexLoading}
+            systemStatus={systemStatus}
+            feedback={adminFeedback}
+            onUpload={handleUploadDocuments}
+            onReindex={handleReindex}
+          />
+        ) : (
+          <div className="panel knowledge-panel">
+            <h2>Wissensbasis</h2>
+            <p className="muted">
+              Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
+            </p>
+            <p className="muted">
+              Dokumente: {indexStatus?.document_count ?? documents.length} | Chunks: {indexStatus?.chunk_count ?? 0}
+            </p>
+          </div>
+        )}
 
         {isOwner ? <OwnerUserPanel users={managedUsers} onCreate={handleCreateUser} loading={userCreateLoading} /> : null}
 
@@ -600,7 +823,7 @@ function App() {
               <p>
                 {isOwner
                   ? "Starte eine Unterhaltung und wechsle bei Bedarf zwischen Flaggschiff-, effizienten, RAG- oder Bildmodellen."
-                  : "Stelle eine konkrete Frage zu Erfahrung, Projekten, Skills oder Motivation."}
+                  : "Stellen Sie eine konkrete Frage zu Erfahrung, Projekten, Skills oder Motivation."}
               </p>
             </div>
           ) : null}
@@ -611,14 +834,18 @@ function App() {
 
         <form className="composer composer-sticky" onSubmit={handleSend}>
           <textarea
-            rows="4"
+            ref={composerRef}
+            rows="1"
             placeholder={
               isOwner
                 ? "Schreibe eine Nachricht oder einen Bildprompt. Für RAG möglichst konkret nach Unterlagen, Projekten oder Skills fragen."
                 : "Zum Beispiel: Welche Projekte zeigen praktische Erfahrung mit Python, APIs oder Automatisierung?"
             }
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              resizeComposer(event.target);
+            }}
           />
           <div className="composer-footer">
             {error ? (
