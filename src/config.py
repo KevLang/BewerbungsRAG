@@ -76,7 +76,7 @@ def get_settings() -> Settings:
     project_root = Path(__file__).resolve().parent.parent
     data_dir = Path(os.getenv("DATA_DIR", project_root / "data")).resolve()
     frontend_dist = Path(os.getenv("FRONTEND_DIST", project_root / "frontend" / "dist")).resolve()
-    db_url = _get_str("DATABASE_URL", "postgresql+psycopg://rag_user:rag_password@db:5432/bewerbungsrag")
+    db_url = _get_str("DATABASE_URL", "postgresql+psycopg://gleit_user:change-me-db-password@localhost:5432/gleit_db")
     mammouth_api_base = _get_str("MAMMOUTH_API_BASE", "https://api.mammouth.ai/v1").rstrip("/")
     mammouth_api_key = _get_str("MAMMOUTH_API_KEY", "")
     mammouth_embedding_model = _get_str("MAMMOUTH_EMBEDDING_MODEL", "")
@@ -92,7 +92,7 @@ def get_settings() -> Settings:
         data_dir=data_dir,
         frontend_dist=frontend_dist,
         database_url=db_url,
-        vector_collection_name=_get_str("VECTOR_COLLECTION_NAME", "bewerbungsrag"),
+        vector_collection_name=_get_str("VECTOR_COLLECTION_NAME", "gleit_rag"),
         secret_key=os.getenv("SECRET_KEY", "change-this-in-production"),
         session_cookie_secure=_get_bool("SESSION_COOKIE_SECURE", False),
         mammouth_api_base=mammouth_api_base,
@@ -126,7 +126,7 @@ def get_settings() -> Settings:
         chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "180")),
         max_context_chunks=int(os.getenv("MAX_CONTEXT_CHUNKS", "5")),
         max_history_messages=int(os.getenv("MAX_HISTORY_MESSAGES", "6")),
-        auto_reindex_on_startup=_get_bool("AUTO_REINDEX_ON_STARTUP", True),
+        auto_reindex_on_startup=_get_bool("AUTO_REINDEX_ON_STARTUP", False),
         cors_origins=_get_list("CORS_ORIGINS"),
         allowed_extensions=tuple(
             ext.strip().lower()

@@ -2,6 +2,9 @@
 .secrets/
 __pycache__/
 *.pyc
+.venv/
+.vscode/
+*.log
 data/*
 !data/.keep
 frontend/node_modules/

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections import deque
 from functools import wraps
 from pathlib import Path
+from threading import Lock
+from time import time
 from uuid import uuid4
 
 from flask import Flask, jsonify, request, send_file, send_from_directory, session
@@ -17,6 +20,11 @@ from src.model_catalog import list_models_for_user, resolve_model_for_user
 
 settings = get_settings()
 APP_BOOT_ID = uuid4().hex
+FAILED_LOGIN_WINDOW_SECONDS = 15 * 60
+FAILED_LOGIN_LIMIT = 8
+FAILED_LOGIN_LOCKOUT_SECONDS = 15 * 60
+FAILED_LOGIN_ATTEMPTS: dict[str, dict[str, float | deque[float]]] = {}
+FAILED_LOGIN_LOCK = Lock()
 
 app = Flask(
     __name__,
@@ -35,7 +43,7 @@ if settings.cors_origins:
 
 init_db()
 if settings.auto_reindex_on_startup:
-    ensure_index_ready(force=True)
+    ensure_index_ready(force=False)
 
 
 def _profile_image_path() -> Path | None:
@@ -59,6 +67,56 @@ def _current_user():
         session.clear()
         return None
     return get_user(session.get("username"))
+
+
+def _client_ip() -> str:
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    if forwarded_for:
+        return forwarded_for.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _prune_failed_attempts(attempts: deque[float], now: float) -> None:
+    while attempts and attempts[0] <= now - FAILED_LOGIN_WINDOW_SECONDS:
+        attempts.popleft()
+
+
+def _login_lockout_state(client_ip: str) -> tuple[bool, int]:
+    now = time()
+    with FAILED_LOGIN_LOCK:
+        state = FAILED_LOGIN_ATTEMPTS.get(client_ip)
+        if not state:
+            return False, 0
+
+        attempts = state["attempts"]
+        assert isinstance(attempts, deque)
+        _prune_failed_attempts(attempts, now)
+        blocked_until = float(state.get("blocked_until", 0.0))
+        if blocked_until > now:
+            return True, int(blocked_until - now)
+
+        if not attempts:
+            FAILED_LOGIN_ATTEMPTS.pop(client_ip, None)
+        else:
+            state["blocked_until"] = 0.0
+        return False, 0
+
+
+def _record_failed_login(client_ip: str) -> None:
+    now = time()
+    with FAILED_LOGIN_LOCK:
+        state = FAILED_LOGIN_ATTEMPTS.setdefault(client_ip, {"attempts": deque(), "blocked_until": 0.0})
+        attempts = state["attempts"]
+        assert isinstance(attempts, deque)
+        _prune_failed_attempts(attempts, now)
+        attempts.append(now)
+        if len(attempts) >= FAILED_LOGIN_LIMIT:
+            state["blocked_until"] = now + FAILED_LOGIN_LOCKOUT_SECONDS
+
+
+def _clear_failed_logins(client_ip: str) -> None:
+    with FAILED_LOGIN_LOCK:
+        FAILED_LOGIN_ATTEMPTS.pop(client_ip, None)
 
 
 def login_required(handler):
@@ -87,17 +145,20 @@ def owner_required(handler):
 
 @app.get("/api/health")
 def health():
-    return jsonify(
-        {
-            "status": "ok",
-            "profile_name": settings.profile_name,
-            "profile_tagline": settings.profile_tagline,
-            "profile_image_url": "/media/profile-image" if _profile_image_path() else None,
-            "default_mode": settings.owner_default_mode,
-            "rag_chat_model": settings.rag_chat_model,
-            "documents_index": get_state("documents_index"),
-        }
-    )
+    payload = {"status": "ok"}
+    user = _current_user()
+    if user:
+        payload.update(
+            {
+                "profile_name": settings.profile_name,
+                "profile_tagline": settings.profile_tagline,
+                "profile_image_url": "/media/profile-image" if _profile_image_path() else None,
+                "default_mode": settings.owner_default_mode,
+                "rag_chat_model": settings.rag_chat_model,
+                "documents_index": get_state("documents_index"),
+            }
+        )
+    return jsonify(payload)
 
 
 @app.after_request
@@ -111,14 +172,24 @@ def add_security_headers(response):
 
 @app.post("/api/auth/login")
 def login():
+    client_ip = _client_ip()
+    is_locked, retry_after = _login_lockout_state(client_ip)
+    if is_locked:
+        response = jsonify({"error": "Too many failed login attempts. Please try again later."})
+        if retry_after > 0:
+            response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+
     payload = request.get_json(silent=True) or {}
     username = (payload.get("username") or "").strip()
     password = payload.get("password") or ""
 
     user = authenticate(username, password)
     if not user:
+        _record_failed_login(client_ip)
         return jsonify({"error": "Invalid credentials."}), 401
 
+    _clear_failed_logins(client_ip)
     session.clear()
     session["username"] = user.username
     session["boot_id"] = APP_BOOT_ID
@@ -152,7 +223,8 @@ def auth_me():
 
 
 @app.get("/media/profile-image")
-def profile_image():
+@login_required
+def profile_image(user):
     image_path = _profile_image_path()
     if not image_path or not image_path.exists():
         return jsonify({"error": "Profile image not found."}), 404
@@ -283,7 +355,7 @@ def frontend(path: str):
         jsonify(
             {
                 "error": "Frontend build not found.",
-                "hint": "Run `npm install` and `npm run build` in `frontend/` or build via Docker.",
+                "hint": "Run `npm install` and `npm run build` in `frontend/`.",
             }
         ),
         503,
@@ -291,4 +363,4 @@ def frontend(path: str):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000)
