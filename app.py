@@ -5,7 +5,6 @@ from functools import wraps
 from pathlib import Path
 from threading import Lock
 from time import time
-from uuid import uuid4
 
 from flask import Flask, jsonify, request, send_file, send_from_directory, session
 from flask_cors import CORS
@@ -20,7 +19,6 @@ from src.ingestion import ensure_index_ready, run_batch_ingestion
 from src.model_catalog import list_models_for_user, resolve_model_for_user
 
 settings = get_settings()
-APP_BOOT_ID = uuid4().hex
 FAILED_LOGIN_WINDOW_SECONDS = 15 * 60
 FAILED_LOGIN_LIMIT = 8
 FAILED_LOGIN_LOCKOUT_SECONDS = 15 * 60
@@ -69,9 +67,6 @@ def _allowed_file(filename: str) -> bool:
 
 
 def _current_user():
-    if session.get("boot_id") != APP_BOOT_ID:
-        session.clear()
-        return None
     return get_user(session.get("username"))
 
 
@@ -204,7 +199,6 @@ def login():
     _clear_failed_logins(client_ip)
     session.clear()
     session["username"] = user.username
-    session["boot_id"] = APP_BOOT_ID
     return jsonify({"user": serialize_user(user)})
 
 
