@@ -244,10 +244,12 @@ function OwnerKnowledgePanel({
   indexStatus,
   uploadLoading,
   reindexLoading,
+  resetLoading,
   systemStatus,
   feedback,
   onUpload,
   onReindex,
+  onResetRag,
 }) {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const inputRef = useRef(null);
@@ -315,6 +317,21 @@ function OwnerKnowledgePanel({
           </span>
         </div>
       </form>
+
+      <div className="reset-panel">
+        <div className="reset-panel-copy">
+          <strong>RAG zuruecksetzen</strong>
+          <p className="muted">Loescht Wissensbasis, strukturierte Daten und hochgeladene Unterlagen. Der Profilbereich bleibt erhalten.</p>
+        </div>
+        <button
+          type="button"
+          className="danger-button"
+          onClick={onResetRag}
+          disabled={resetLoading || uploadLoading || reindexLoading}
+        >
+          {resetLoading ? "Setzt zurueck..." : "RAG zuruecksetzen"}
+        </button>
+      </div>
 
       {feedback ? <p className={feedback.kind === "error" ? "error-text" : "muted"}>{feedback.text}</p> : null}
 
@@ -384,6 +401,7 @@ function App() {
   const [chatLoading, setChatLoading] = useState(false);
   const [uploadLoading, setUploadLoading] = useState(false);
   const [reindexLoading, setReindexLoading] = useState(false);
+  const [resetRagLoading, setResetRagLoading] = useState(false);
   const [models, setModels] = useState([]);
   const [systemStatus, setSystemStatus] = useState(null);
   const [adminFeedback, setAdminFeedback] = useState(null);
@@ -724,6 +742,37 @@ function App() {
     }
   };
 
+  const handleResetRag = async () => {
+    if (
+      !window.confirm(
+        "Soll die komplette Wissensbasis wirklich zurueckgesetzt werden? Hochgeladene Unterlagen und Indexdaten werden entfernt.",
+      )
+    ) {
+      return;
+    }
+
+    setAdminFeedback(null);
+    setError("");
+    setResetRagLoading(true);
+
+    try {
+      const payload = await api.resetRag();
+      const refreshed = await loadWorkspace(activeSessionId, user?.role);
+      if (refreshed) {
+        setAdminFeedback({
+          kind: "success",
+          text: payload.message || "Die Wissensbasis wurde zurueckgesetzt.",
+        });
+      }
+    } catch (resetError) {
+      if (!handleRequestError(resetError)) {
+        setAdminFeedback({ kind: "error", text: resetError.message });
+      }
+    } finally {
+      setResetRagLoading(false);
+    }
+  };
+
   const handleSend = async (event) => {
     event.preventDefault();
     if (!draft.trim() || chatLoading) {
@@ -836,10 +885,12 @@ function App() {
             indexStatus={indexStatus}
             uploadLoading={uploadLoading}
             reindexLoading={reindexLoading}
+            resetLoading={resetRagLoading}
             systemStatus={systemStatus}
             feedback={adminFeedback}
             onUpload={handleUploadDocuments}
             onReindex={handleReindex}
+            onResetRag={handleResetRag}
           />
         ) : (
           <div className="panel knowledge-panel">

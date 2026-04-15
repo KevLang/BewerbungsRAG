@@ -21,6 +21,30 @@ from src.database import DocumentMetadata, DocumentRow, init_db, session_scope, 
 from src.mammouth import MammouthClient
 
 
+def _profile_image_path(data_dir: Path) -> Path | None:
+    candidates: list[Path] = []
+    for pattern in ("*bewerbungsfoto*", "*profil*", "*portrait*", "*foto*"):
+        candidates.extend(data_dir.glob(pattern + ".png"))
+        candidates.extend(data_dir.glob(pattern + ".jpg"))
+        candidates.extend(data_dir.glob(pattern + ".jpeg"))
+        candidates.extend(data_dir.glob(pattern + ".webp"))
+    if candidates:
+        return sorted(candidates)[0]
+
+    generic: list[Path] = []
+    for suffix in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
+        generic.extend(data_dir.glob(suffix))
+    return sorted(generic)[0] if generic else None
+
+
+def _is_within_directory(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
 def _load_docx(path: str) -> list[Document]:
     doc = DocxDocument(path)
     text = "\n\n".join(paragraph.text.strip() for paragraph in doc.paragraphs if paragraph.text.strip())
@@ -250,3 +274,87 @@ def ensure_index_ready(force: bool = False) -> dict | None:
     if force or not list_documents():
         return run_batch_ingestion()
     return status
+
+
+def reset_rag_state(remove_files: bool = True) -> dict:
+    init_db()
+    settings = get_settings()
+    target_dir = settings.data_dir.resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    record_manager = SQLRecordManager(
+        f"pgvector/{settings.vector_collection_name}",
+        db_url=settings.database_url,
+    )
+    record_manager.create_schema()
+
+    vector_errors: list[dict[str, str]] = []
+    file_errors: list[dict[str, str]] = []
+    removed_files: list[str] = []
+    preserved_files: list[str] = []
+
+    with session_scope() as db:
+        document_ids = [row.id for row in db.query(DocumentMetadata).all()]
+        structured_rows_deleted = db.query(DocumentRow).delete()
+        metadata_rows_deleted = db.query(DocumentMetadata).delete()
+
+    record_keys = list(record_manager.list_keys())
+    if record_keys:
+        record_manager.delete_keys(record_keys)
+
+    try:
+        embeddings = get_embeddings()
+        vectorstore = PGVector(
+            embeddings=embeddings,
+            collection_name=settings.vector_collection_name,
+            connection=settings.database_url,
+            use_jsonb=True,
+        )
+        delete_collection = getattr(vectorstore, "delete_collection", None)
+        if callable(delete_collection):
+            delete_collection()
+        PGVector(
+            embeddings=embeddings,
+            collection_name=settings.vector_collection_name,
+            connection=settings.database_url,
+            use_jsonb=True,
+        )
+    except Exception as exc:
+        vector_errors.append({"scope": "vectorstore", "error": str(exc)})
+
+    protected_path = _profile_image_path(target_dir)
+    protected_resolved = protected_path.resolve() if protected_path else None
+
+    if remove_files:
+        for document_id in document_ids:
+            file_path = (settings.project_root / document_id).resolve()
+            if not _is_within_directory(file_path, target_dir):
+                continue
+            if protected_resolved and file_path == protected_resolved:
+                preserved_files.append(document_id)
+                continue
+            if not file_path.exists():
+                continue
+            try:
+                file_path.unlink()
+                removed_files.append(document_id)
+            except OSError as exc:
+                file_errors.append({"file": document_id, "error": str(exc)})
+
+    payload = {
+        "ok": True,
+        "message": "Die Wissensbasis wurde komplett zurueckgesetzt.",
+        "reset_at": datetime.now(timezone.utc).isoformat(),
+        "document_count": 0,
+        "chunk_count": 0,
+        "stats": {
+            "cleared_documents": metadata_rows_deleted,
+            "cleared_structured_rows": structured_rows_deleted,
+            "cleared_record_keys": len(record_keys),
+            "removed_document_files": len(removed_files),
+        },
+        "preserved_files": preserved_files,
+        "errors": vector_errors + file_errors,
+    }
+    set_state("documents_index", payload)
+    return payload

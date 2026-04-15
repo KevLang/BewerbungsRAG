@@ -12,6 +12,7 @@
   --accent-strong: #174ea6;
   --signal: #4a6fa5;
   --shadow: 0 24px 64px rgba(17, 24, 39, 0.08);
+  --layout-gap: 18px;
   font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -102,8 +103,7 @@ textarea {
   gap: 16px;
 }
 
-.login-form label,
-.composer textarea {
+.login-form label {
   display: grid;
   gap: 8px;
 }
@@ -130,7 +130,7 @@ textarea:focus {
 
 textarea {
   resize: vertical;
-  min-height: 110px;
+  min-height: 44px;
 }
 
 button {
@@ -195,30 +195,26 @@ button:disabled {
 
 .sidebar,
 .chat-stage {
-  display: grid;
-  gap: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-gap);
   min-height: calc(100vh - 48px);
-  overflow: hidden;
+  min-width: 0;
 }
 
 .sidebar {
   padding: 24px;
-  grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr) auto;
-}
-
-.owner-sidebar {
-  grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr) auto;
+  overflow: auto;
 }
 
 .employer-sidebar {
   align-content: start;
-  grid-template-rows: auto auto auto auto;
 }
 
 .chat-stage {
   padding: 24px;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
   position: relative;
+  overflow: hidden;
 }
 
 .panel {
@@ -315,25 +311,28 @@ button:disabled {
 }
 
 .session-panel,
-.knowledge-panel {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+.knowledge-panel,
+.user-admin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-height: 0;
   overflow: hidden;
 }
 
 .session-panel {
+  min-height: 280px;
   max-height: 360px;
 }
 
 .knowledge-panel {
-  max-height: 360px;
-  gap: 10px;
+  min-height: 380px;
+  max-height: 380px;
 }
 
 .owner-knowledge-panel {
-  gap: 14px;
-  max-height: 460px;
+  min-height: 500px;
+  max-height: 500px;
 }
 
 .employer-sidebar .session-panel,
@@ -342,11 +341,8 @@ button:disabled {
 }
 
 .user-admin-panel {
-  display: grid;
-  gap: 14px;
-  min-height: 0;
-  max-height: 360px;
-  overflow: hidden;
+  min-height: 430px;
+  max-height: 430px;
 }
 
 .knowledge-panel p {
@@ -360,18 +356,29 @@ button:disabled {
 }
 
 .session-list,
+.doc-list,
+.owner-toolbar,
 .message-list,
-.doc-list {
-  display: grid;
-  gap: 12px;
-  min-height: 0;
+.user-list {
+  overflow: auto;
 }
 
 .session-list,
 .doc-list,
-.owner-toolbar,
+.user-list {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
 .message-list {
-  overflow: auto;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding-bottom: 8px;
 }
 
 .doc-list {
@@ -401,6 +408,13 @@ button:disabled {
 .file-input input[type="file"] {
   min-width: 0;
   max-width: 100%;
+  font-size: 0.8rem;
+}
+
+.file-input input[type="file"]::file-selector-button {
+  padding: 6px 10px;
+  margin-right: 8px;
+  font-size: 0.8rem;
 }
 
 .upload-actions {
@@ -412,6 +426,42 @@ button:disabled {
 
 .secondary-button {
   align-self: start;
+}
+
+.reset-panel {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(201, 31, 53, 0.14);
+  background: rgba(201, 31, 53, 0.04);
+}
+
+.reset-panel-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.reset-panel-copy strong {
+  line-height: 1.2;
+}
+
+.reset-panel-copy .muted {
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.danger-button {
+  background: #c91f35;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.danger-button:hover:not(:disabled) {
+  box-shadow: 0 12px 24px rgba(201, 31, 53, 0.18);
 }
 
 .session-item,
@@ -510,6 +560,16 @@ button:disabled {
   padding: 18px;
 }
 
+.empty-state {
+  align-self: flex-start;
+  padding: 12px 14px;
+}
+
+.empty-state p {
+  margin: 0;
+  line-height: 1.35;
+}
+
 .message.user {
   background: #f2f7ff;
 }
@@ -575,7 +635,6 @@ button:disabled {
 .user-list {
   display: grid;
   gap: 10px;
-  overflow: auto;
   min-height: 0;
 }
 
@@ -597,6 +656,7 @@ button:disabled {
   display: grid;
   gap: 12px;
   grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  align-items: stretch;
 }
 
 .toolbar-label {
@@ -617,8 +677,15 @@ button:disabled {
 }
 
 .select-field {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  min-height: 108px;
+}
+
+.select-field select {
+  flex: 1 1 auto;
+  min-height: 52px;
 }
 
 .mode-hint {
@@ -628,6 +695,8 @@ button:disabled {
   border-radius: 18px;
   background: #f6f9fe;
   border: 1px solid var(--line);
+  min-height: 108px;
+  align-content: center;
 }
 
 .image-grid {
@@ -652,26 +721,36 @@ button:disabled {
 
 .composer-sticky {
   position: sticky;
-  bottom: 20px;
+  bottom: 0;
   z-index: 5;
-  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 28px;
-  background: rgba(255, 255, 255, 0.98);
+  background: rgba(247, 250, 255, 0.96);
   box-shadow: 0 24px 48px rgba(17, 24, 39, 0.14);
-  margin-top: 12px;
+  margin-top: auto;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  align-self: stretch;
 }
 
 .composer-sticky textarea {
-  min-height: 1.5em;
+  display: block;
+  width: 100%;
+  min-height: calc(1.45em + 2px);
   max-height: 180px;
+  height: auto;
   padding: 0;
   border: none;
   background: transparent;
   box-shadow: none;
-  line-height: 1.5;
+  line-height: 1.45;
   overflow-y: hidden;
   resize: none;
+  flex: 0 0 auto;
 }
 
 .composer-sticky textarea:focus {
@@ -680,7 +759,7 @@ button:disabled {
 }
 
 .composer-sticky .composer-footer {
-  margin-top: 8px;
+  margin-top: 0;
 }
 
 .error-text {
@@ -736,6 +815,10 @@ button:disabled {
   .owner-card,
   .employer-card {
     padding: 14px;
+  }
+
+  .reset-panel {
+    flex-direction: column;
   }
 
   .upload-actions,

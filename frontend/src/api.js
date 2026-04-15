@@ -43,6 +43,10 @@ export const api = {
     request("/api/admin/reindex", {
       method: "POST",
     }),
+  resetRag: () =>
+    request("/api/admin/reset-rag", {
+      method: "POST",
+    }),
   uploadDocuments: (files) => {
     const formData = new FormData();
     files.forEach((file) => formData.append("files", file));
