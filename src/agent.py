@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import re
 from typing import Any
@@ -234,6 +235,7 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
             "sources": [],
         }
 
+    current_date = datetime.now().astimezone().strftime("%d.%m.%Y")
     prompt = ChatPromptTemplate.from_messages(
         [
             (
@@ -241,6 +243,10 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
                 "Sie sind ein Bewerbungsassistent fuer potenzielle Arbeitgeber. "
                 "Nutzen Sie ausschliesslich die bereitgestellten Quellen als Faktenbasis. "
                 "Wenn eine Information dort nicht enthalten ist, sagen Sie das klar. "
+                "Formulieren Sie durchgehend wohlwollend, staerkenorientiert und professionell, aber nicht werblich. "
+                "Betonen Sie bevorzugt passende Staerken, Erfolge und positive Signale aus den Quellen. "
+                "Wenn Grenzen, Luecken oder fehlende Erfahrung relevant sind, formulieren Sie diese neutral, knapp "
+                "und loesungsorientiert statt abwertend. "
                 "Stellen Sie die Person sachlich positiv dar, aber nur auf Basis belegbarer Inhalte. "
                 "Vermeiden Sie Druck, Uebertreibungen, Spekulationen und erfundene Details. "
                 "Nutzen Sie den Gespraechsverlauf nur fuer Kontext, niemals als eigenstaendige Faktenquelle. "
@@ -256,18 +262,21 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
             ),
             (
                 "human",
+                "Heutiges Datum:\n{current_date}\n\n"
                 "Frage:\n{question}\n\n"
                 "Zusatzkontext zum Profil:\n{profile_context}\n\n"
                 "Bisheriger Gespraechsverlauf:\n{conversation_context}\n\n"
                 "Belegbare Quellen:\n{retrieved_context}\n\n"
                 "Erstellen Sie eine nuancierte Antwort mit maximal 7 Saetzen. "
-                "Falls die Quellenlage unvollstaendig ist, weisen Sie darauf knapp hin.",
+                "Falls die Quellenlage unvollstaendig ist, weisen Sie darauf knapp hin. "
+                "Nutzen Sie das heutige Datum, um zeitliche Einordnungen korrekt vorzunehmen, und nennen Sie bei Bedarf konkrete Daten oder Zeitraeume.",
             ),
         ]
     )
 
     result = get_llm(model_name=model_name).invoke(
         prompt.format_messages(
+            current_date=current_date,
             question=question,
             profile_context=get_settings().profile_system_context,
             conversation_context=_conversation_context(chat_history),

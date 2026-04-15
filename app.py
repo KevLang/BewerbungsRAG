@@ -15,7 +15,7 @@ from src.auth import AuthUser, authenticate, create_managed_user, get_user, list
 from src.chat import ask_question, create_session, delete_session, get_messages, get_session, list_sessions
 from src.config import get_settings
 from src.database import get_state, init_db, list_documents
-from src.ingestion import ensure_index_ready, reset_rag_state, run_batch_ingestion
+from src.ingestion import ensure_index_ready, reset_embedding_index, reset_rag_state, run_batch_ingestion
 from src.model_catalog import list_models_for_user, resolve_model_for_user
 
 settings = get_settings()
@@ -345,6 +345,15 @@ def admin_system_status(user):
             "max_upload_bytes": app.config["MAX_CONTENT_LENGTH"],
         }
     )
+
+
+@app.post("/api/admin/reset-embeddings")
+@owner_required
+def admin_reset_embeddings(user):
+    try:
+        return jsonify(reset_embedding_index())
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
 
 
 @app.post("/api/admin/reset-rag")

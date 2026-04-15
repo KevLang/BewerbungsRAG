@@ -141,14 +141,21 @@ function SessionList({ sessions, activeSessionId, onSelect, onCreate, onDelete, 
   );
 }
 
-function OwnerControls({ modelOptions, selectedFamily, selectedModel, setSelectedFamily, setSelectedModel }) {
+function OwnerControls({
+  modelOptions,
+  selectedFamily,
+  selectedModel,
+  setSelectedFamily,
+  setSelectedModel,
+  className = "",
+}) {
   const familyOrder = ["flagship", "balanced", "efficient", "vision", "rag", "image"];
   const families = familyOrder.filter((family) => modelOptions.some((model) => model.family === family));
   const filteredOptions = modelOptions.filter((model) => model.family === selectedFamily);
   const selectedSpec = filteredOptions.find((model) => model.id === selectedModel) || filteredOptions[0];
 
   return (
-    <div className="owner-toolbar">
+    <div className={`owner-toolbar ${className}`.trim()}>
       <div className="toolbar-row">
         <div className="toolbar-label">Modus</div>
         <div className="segment-group">
@@ -244,11 +251,13 @@ function OwnerKnowledgePanel({
   indexStatus,
   uploadLoading,
   reindexLoading,
+  embeddingResetLoading,
   resetLoading,
   systemStatus,
   feedback,
   onUpload,
   onReindex,
+  onResetEmbeddings,
   onResetRag,
 }) {
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -273,9 +282,19 @@ function OwnerKnowledgePanel({
     <div className="panel knowledge-panel owner-knowledge-panel">
       <div className="panel-header">
         <h2>Wissensbasis</h2>
-        <button className="ghost-button" onClick={onReindex} disabled={reindexLoading}>
-          {reindexLoading ? "Indexiert..." : "Embedding-Run"}
-        </button>
+        <div className="panel-actions">
+          <button className="ghost-button" onClick={onReindex} disabled={reindexLoading || embeddingResetLoading}>
+            {reindexLoading ? "Indexiert..." : "Embedding-Run"}
+          </button>
+          <button
+            type="button"
+            className="ghost-button danger-ghost-button"
+            onClick={onResetEmbeddings}
+            disabled={embeddingResetLoading || uploadLoading || reindexLoading || resetLoading}
+          >
+            {embeddingResetLoading ? "Loescht..." : "Embedding-Modell loeschen"}
+          </button>
+        </div>
       </div>
       <div className="knowledge-meta">
         <p className="muted">
@@ -284,11 +303,8 @@ function OwnerKnowledgePanel({
         <p className="muted">
           Dokumente: {indexStatus?.document_count ?? documents.length} | Chunks: {indexStatus?.chunk_count ?? 0}
         </p>
-        <p className={systemStatus?.mammouth_api_key_configured ? "muted" : "error-text"}>
-          {systemStatus?.mammouth_api_key_configured ? "Mammouth API-Key ist gesetzt." : "Mammouth API-Key fehlt."}
-        </p>
-        {!systemStatus?.mammouth_api_key_configured ? (
-          <p className="muted">
+        {systemStatus && !systemStatus.mammouth_api_key_configured ? (
+          <p className="error-text">
             Server-Secret setzen in <code>{systemStatus?.secrets_env_file || "/etc/gleit/flask_app.secrets"}</code> mit
             <code> MAMMOUTH_API_KEY=...</code>, danach <code>sudo systemctl restart flask_app</code>.
           </p>
@@ -327,7 +343,7 @@ function OwnerKnowledgePanel({
           type="button"
           className="danger-button"
           onClick={onResetRag}
-          disabled={resetLoading || uploadLoading || reindexLoading}
+          disabled={resetLoading || uploadLoading || reindexLoading || embeddingResetLoading}
         >
           {resetLoading ? "Setzt zurueck..." : "RAG zuruecksetzen"}
         </button>
@@ -401,6 +417,7 @@ function App() {
   const [chatLoading, setChatLoading] = useState(false);
   const [uploadLoading, setUploadLoading] = useState(false);
   const [reindexLoading, setReindexLoading] = useState(false);
+  const [embeddingResetLoading, setEmbeddingResetLoading] = useState(false);
   const [resetRagLoading, setResetRagLoading] = useState(false);
   const [models, setModels] = useState([]);
   const [systemStatus, setSystemStatus] = useState(null);
@@ -742,6 +759,37 @@ function App() {
     }
   };
 
+  const handleResetEmbeddings = async () => {
+    if (
+      !window.confirm(
+        "Soll der Embedding-Index wirklich geloescht werden? Die hochgeladenen Dateien bleiben erhalten und koennen danach neu indiziert werden.",
+      )
+    ) {
+      return;
+    }
+
+    setAdminFeedback(null);
+    setError("");
+    setEmbeddingResetLoading(true);
+
+    try {
+      const payload = await api.resetEmbeddings();
+      const refreshed = await loadWorkspace(activeSessionId, user?.role);
+      if (refreshed) {
+        setAdminFeedback({
+          kind: payload.errors?.length ? "info" : "success",
+          text: payload.message || "Der Embedding-Index wurde geloescht.",
+        });
+      }
+    } catch (resetError) {
+      if (!handleRequestError(resetError)) {
+        setAdminFeedback({ kind: "error", text: resetError.message });
+      }
+    } finally {
+      setEmbeddingResetLoading(false);
+    }
+  };
+
   const handleResetRag = async () => {
     if (
       !window.confirm(
@@ -775,7 +823,7 @@ function App() {
 
   const handleSend = async (event) => {
     event.preventDefault();
-    if (!draft.trim() || chatLoading) {
+    if (!draft.trim() || chatLoading || workspaceLoading || !(activeModel || selectedModel)) {
       return;
     }
 
@@ -820,6 +868,19 @@ function App() {
     } finally {
       setChatLoading(false);
     }
+  };
+
+  const handleComposerKeyDown = (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent?.isComposing) {
+      return;
+    }
+
+    event.preventDefault();
+    if (!draft.trim() || chatLoading || workspaceLoading || !(activeModel || selectedModel)) {
+      return;
+    }
+
+    event.currentTarget.form?.requestSubmit();
   };
 
   useEffect(() => {
@@ -885,11 +946,13 @@ function App() {
             indexStatus={indexStatus}
             uploadLoading={uploadLoading}
             reindexLoading={reindexLoading}
+            embeddingResetLoading={embeddingResetLoading}
             resetLoading={resetRagLoading}
             systemStatus={systemStatus}
             feedback={adminFeedback}
             onUpload={handleUploadDocuments}
             onReindex={handleReindex}
+            onResetEmbeddings={handleResetEmbeddings}
             onResetRag={handleResetRag}
           />
         ) : (
@@ -911,6 +974,7 @@ function App() {
 
       <section className={isOwner ? "chat-stage owner-chat-stage" : "chat-stage employer-chat-stage"}>
         <div className={isOwner ? "chat-top-grid owner-chat-top" : "chat-top-grid"}>
+          <div className={isOwner ? "owner-chat-main-column" : undefined}>
           <header className={isOwner ? "chat-header owner-chat-header" : "chat-header employer-chat-header"}>
             <div>
               <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "MAMMOUTH MULTI-MODEL CHAT" : "RAG-ABFRAGE"}</p>
@@ -930,6 +994,18 @@ function App() {
           </header>
 
           {isOwner ? (
+            <OwnerControls
+              modelOptions={ownerModelOptions}
+              selectedFamily={selectedFamily}
+              selectedModel={selectedModel}
+              setSelectedFamily={setSelectedFamily}
+              setSelectedModel={setSelectedModel}
+              className="owner-top-toolbar"
+            />
+          ) : null}
+          </div>
+
+          {isOwner ? (
             <OwnerUserPanel
               users={managedUsers}
               onCreate={handleCreateUser}
@@ -938,16 +1014,6 @@ function App() {
             />
           ) : null}
         </div>
-
-        {isOwner ? (
-          <OwnerControls
-            modelOptions={ownerModelOptions}
-            selectedFamily={selectedFamily}
-            selectedModel={selectedModel}
-            setSelectedFamily={setSelectedFamily}
-            setSelectedModel={setSelectedModel}
-          />
-        ) : null}
 
         <div className="message-list">
           {!messages.length ? (
@@ -968,21 +1034,24 @@ function App() {
 
         <form className="composer composer-sticky" onSubmit={handleSend}>
           <div className="composer-row">
-            <textarea
-              ref={composerRef}
-              rows="1"
-              placeholder={
-                isOwner
-                  ? "Schreibe eine Nachricht oder einen Bildprompt. Für RAG möglichst konkret nach Unterlagen, Projekten oder Skills fragen."
-                  : "Zum Beispiel: Welche Projekte zeigen praktische Erfahrung mit Python, APIs oder Automatisierung?"
-              }
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                resizeComposer(event.target);
-              }}
-            />
-            <button type="submit" disabled={chatLoading || !selectedModel || workspaceLoading}>
+            <div className="composer-input-shell">
+              <textarea
+                ref={composerRef}
+                rows="1"
+                placeholder={
+                  isOwner
+                    ? "Schreibe eine Nachricht oder einen Bildprompt. Für RAG möglichst konkret nach Unterlagen, Projekten oder Skills fragen."
+                    : "Zum Beispiel: Welche Projekte zeigen praktische Erfahrung mit Python, APIs oder Automatisierung?"
+                }
+                value={draft}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  resizeComposer(event.target);
+                }}
+                onKeyDown={handleComposerKeyDown}
+              />
+            </div>
+            <button type="submit" disabled={chatLoading || workspaceLoading || !(activeModel || selectedModel)}>
               {chatLoading ? "Antwort wird erstellt..." : "Senden"}
             </button>
           </div>

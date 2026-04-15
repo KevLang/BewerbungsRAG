@@ -276,6 +276,59 @@ def ensure_index_ready(force: bool = False) -> dict | None:
     return status
 
 
+def reset_embedding_index() -> dict:
+    init_db()
+    settings = get_settings()
+
+    record_manager = SQLRecordManager(
+        f"pgvector/{settings.vector_collection_name}",
+        db_url=settings.database_url,
+    )
+    record_manager.create_schema()
+
+    vector_errors: list[dict[str, str]] = []
+    record_keys = list(record_manager.list_keys())
+    if record_keys:
+        record_manager.delete_keys(record_keys)
+
+    try:
+        embeddings = get_embeddings()
+        vectorstore = PGVector(
+            embeddings=embeddings,
+            collection_name=settings.vector_collection_name,
+            connection=settings.database_url,
+            use_jsonb=True,
+        )
+        delete_collection = getattr(vectorstore, "delete_collection", None)
+        if callable(delete_collection):
+            delete_collection()
+        PGVector(
+            embeddings=embeddings,
+            collection_name=settings.vector_collection_name,
+            connection=settings.database_url,
+            use_jsonb=True,
+        )
+    except Exception as exc:
+        vector_errors.append({"scope": "vectorstore", "error": str(exc)})
+
+    with session_scope() as db:
+        document_count = db.query(DocumentMetadata).count()
+
+    payload = {
+        "ok": True,
+        "message": "Der Embedding-Index wurde geloescht. Die Quelldateien bleiben erhalten.",
+        "reset_at": datetime.now(timezone.utc).isoformat(),
+        "document_count": document_count,
+        "chunk_count": 0,
+        "stats": {
+            "cleared_record_keys": len(record_keys),
+        },
+        "errors": vector_errors,
+    }
+    set_state("documents_index", payload)
+    return payload
+
+
 def reset_rag_state(remove_files: bool = True) -> dict:
     init_db()
     settings = get_settings()

@@ -43,6 +43,10 @@ export const api = {
     request("/api/admin/reindex", {
       method: "POST",
     }),
+  resetEmbeddings: () =>
+    request("/api/admin/reset-embeddings", {
+      method: "POST",
+    }),
   resetRag: () =>
     request("/api/admin/reset-rag", {
       method: "POST",
