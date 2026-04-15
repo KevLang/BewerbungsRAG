@@ -175,7 +175,7 @@ button:disabled {
 }
 
 .owner-layout {
-  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
 }
 
 .employer-layout {
@@ -212,9 +212,14 @@ button:disabled {
 }
 
 .chat-stage {
-  padding: 24px;
+  padding: 8px 0 0;
   position: relative;
   overflow: hidden;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  border-radius: 0;
 }
 
 .panel {
@@ -261,6 +266,9 @@ button:disabled {
 .employer-card {
   background: linear-gradient(180deg, rgba(232, 240, 254, 0.92) 0%, rgba(255, 255, 255, 0.9) 100%);
   border: 1px solid rgba(26, 115, 232, 0.14);
+  justify-items: center;
+  text-align: center;
+  align-content: start;
 }
 
 .badge-row {
@@ -279,7 +287,11 @@ button:disabled {
 }
 
 .employer-card .profile-image {
-  justify-self: start;
+  justify-self: center;
+}
+
+.employer-access-badge {
+  justify-self: center;
 }
 
 .employer-summary {
@@ -323,6 +335,7 @@ button:disabled {
 .session-panel {
   min-height: 280px;
   max-height: 360px;
+  flex: 0 0 auto;
 }
 
 .knowledge-panel {
@@ -338,6 +351,12 @@ button:disabled {
 .employer-sidebar .session-panel,
 .employer-sidebar .knowledge-panel {
   max-height: none;
+}
+
+.employer-sidebar .employer-knowledge-panel {
+  min-height: 150px;
+  max-height: 150px;
+  gap: 8px;
 }
 
 .user-admin-panel {
@@ -379,6 +398,37 @@ button:disabled {
   gap: 12px;
   min-height: 0;
   padding-bottom: 8px;
+}
+
+.chat-top-grid {
+  display: grid;
+  gap: var(--layout-gap);
+  align-items: start;
+}
+
+.owner-chat-top {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+}
+
+.chat-header {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.chat-header p,
+.chat-header h2 {
+  margin: 0;
+}
+
+.chat-disclaimer {
+  max-width: 920px;
+}
+
+.user-admin-panel.owner-stage-user-panel {
+  min-height: 390px;
+  max-height: 390px;
+  align-self: start;
 }
 
 .doc-list {
@@ -562,7 +612,8 @@ button:disabled {
 
 .empty-state {
   align-self: flex-start;
-  padding: 12px 14px;
+  padding: 10px 14px;
+  max-width: max-content;
 }
 
 .empty-state p {
@@ -657,6 +708,11 @@ button:disabled {
   gap: 12px;
   grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
   align-items: stretch;
+  grid-auto-rows: 1fr;
+}
+
+.toolbar-grid > * {
+  height: 100%;
 }
 
 .toolbar-label {
@@ -681,6 +737,7 @@ button:disabled {
   flex-direction: column;
   gap: 8px;
   min-height: 108px;
+  height: 100%;
 }
 
 .select-field select {
@@ -696,6 +753,7 @@ button:disabled {
   background: #f6f9fe;
   border: 1px solid var(--line);
   min-height: 108px;
+  height: 100%;
   align-content: center;
 }
 
@@ -725,8 +783,8 @@ button:disabled {
   z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px 10px;
+  gap: 0;
+  padding: 10px 14px;
   border: 1px solid var(--line-strong);
   border-radius: 28px;
   background: rgba(247, 250, 255, 0.96);
@@ -737,17 +795,29 @@ button:disabled {
   align-self: stretch;
 }
 
+.composer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.composer-row button {
+  align-self: end;
+  flex-shrink: 0;
+}
+
 .composer-sticky textarea {
   display: block;
   width: 100%;
-  min-height: calc(1.45em + 2px);
-  max-height: 180px;
+  min-height: calc(1.35em + 2px);
+  max-height: 132px;
   height: auto;
   padding: 0;
   border: none;
   background: transparent;
   box-shadow: none;
-  line-height: 1.45;
+  line-height: 1.35;
   overflow-y: hidden;
   resize: none;
   flex: 0 0 auto;
@@ -760,6 +830,10 @@ button:disabled {
 
 .composer-sticky .composer-footer {
   margin-top: 0;
+}
+
+.chat-error {
+  margin: 0;
 }
 
 .error-text {
@@ -787,6 +861,10 @@ button:disabled {
 }
 
 @media (max-width: 980px) {
+  .owner-chat-top {
+    grid-template-columns: 1fr;
+  }
+
   .toolbar-grid {
     grid-template-columns: 1fr;
   }
@@ -824,6 +902,10 @@ button:disabled {
   .upload-actions,
   .composer-footer {
     align-items: flex-start;
+  }
+
+  .composer-row {
+    grid-template-columns: 1fr;
   }
 
   .session-item-button {

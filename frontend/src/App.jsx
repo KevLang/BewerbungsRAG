@@ -184,7 +184,7 @@ function OwnerControls({ modelOptions, selectedFamily, selectedModel, setSelecte
   );
 }
 
-function OwnerUserPanel({ users, onCreate, loading }) {
+function OwnerUserPanel({ users, onCreate, loading, className = "" }) {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -200,7 +200,7 @@ function OwnerUserPanel({ users, onCreate, loading }) {
   };
 
   return (
-    <div className="panel user-admin-panel">
+    <div className={`panel user-admin-panel ${className}`.trim()}>
       <h2>Zugänge</h2>
       <form className="user-form" onSubmit={submit}>
         <label>
@@ -850,23 +850,23 @@ function App() {
     <main className={isOwner ? "app-shell owner-layout" : "app-shell employer-layout"}>
       <aside className={isOwner ? "sidebar owner-sidebar" : "sidebar employer-sidebar"}>
         <div className={isOwner ? "brand-card owner-card" : "brand-card employer-card"}>
-          <div className="badge-row">
-            <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "OWNER WORKSPACE" : "ARBEITGEBER-ZUGANG"}</p>
-          </div>
-          {employerProfileImageUrl ? (
-            <img className="profile-image" src={employerProfileImageUrl} alt={profile.profile_name || "Profilbild"} />
-          ) : null}
-          <h1>{profile.profile_name || "Kevin Langenmair"}</h1>
           {isOwner ? (
-            <p className="access-note">Angemeldet als {formatAccessLabel(user.display_name, user.role)}</p>
-          ) : (
-            <div className="employer-summary">
-              <p className="disclaimer">
-                Hinweis: Trotz dokumentbasierter Auswertung kann wegen möglicher Halluzinationen der Modelle keine
-                hundertprozentige Garantie für die Richtigkeit aller Angaben gegeben werden.
-              </p>
+            <>
+              <div className="badge-row">
+                <p className="eyebrow">OWNER WORKSPACE</p>
+              </div>
+              <h1>{profile.profile_name || "Kevin Langenmair"}</h1>
               <p className="access-note">Angemeldet als {formatAccessLabel(user.display_name, user.role)}</p>
-            </div>
+            </>
+          ) : (
+            <>
+              <h1>{profile.profile_name || "Kevin Langenmair"}</h1>
+              {employerProfileImageUrl ? (
+                <img className="profile-image" src={employerProfileImageUrl} alt={profile.profile_name || "Profilbild"} />
+              ) : null}
+              <p className="eyebrow emphasis employer-access-badge">ARBEITGEBER-ZUGANG</p>
+              <p className="access-note">Angemeldet als {formatAccessLabel(user.display_name, user.role)}</p>
+            </>
           )}
         </div>
 
@@ -893,7 +893,7 @@ function App() {
             onResetRag={handleResetRag}
           />
         ) : (
-          <div className="panel knowledge-panel">
+          <div className="panel knowledge-panel employer-knowledge-panel">
             <h2>Wissensbasis</h2>
             <p className="muted">
               Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
@@ -904,25 +904,40 @@ function App() {
           </div>
         )}
 
-        {isOwner ? <OwnerUserPanel users={managedUsers} onCreate={handleCreateUser} loading={userCreateLoading} /> : null}
-
         <button className="secondary-button" onClick={handleLogout}>
           Abmelden
         </button>
       </aside>
 
-      <section className="chat-stage">
-        <header className="chat-header">
-          <div>
-            <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "MAMMOUTH MULTI-MODEL CHAT" : "RAG-ABFRAGE"}</p>
-            <h2>{isOwner ? "Chat, RAG und Bildmodelle" : "Fragen zu Bewerbungsunterlagen"}</h2>
-          </div>
-          <p className="muted">
-            {isOwner
-              ? "Es werden ausschließlich Modelle aus dem aktuellen Mammouth-Katalog angeboten."
-              : "Dieser Zugang nutzt ausschließlich das RAG-Modell für dokumentbasierte Antworten."}
-          </p>
-        </header>
+      <section className={isOwner ? "chat-stage owner-chat-stage" : "chat-stage employer-chat-stage"}>
+        <div className={isOwner ? "chat-top-grid owner-chat-top" : "chat-top-grid"}>
+          <header className={isOwner ? "chat-header owner-chat-header" : "chat-header employer-chat-header"}>
+            <div>
+              <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "MAMMOUTH MULTI-MODEL CHAT" : "RAG-ABFRAGE"}</p>
+              <h2>{isOwner ? "Chat, RAG und Bildmodelle" : "Fragen zu Bewerbungsunterlagen"}</h2>
+            </div>
+            <p className="muted">
+              {isOwner
+                ? "Es werden ausschließlich Modelle aus dem aktuellen Mammouth-Katalog angeboten."
+                : "Dieser Zugang nutzt ausschließlich das RAG-Modell für dokumentbasierte Antworten."}
+            </p>
+            {!isOwner ? (
+              <p className="disclaimer chat-disclaimer">
+                Hinweis: Trotz dokumentbasierter Auswertung kann wegen möglicher Halluzinationen der Modelle keine
+                hundertprozentige Garantie für die Richtigkeit aller Angaben gegeben werden.
+              </p>
+            ) : null}
+          </header>
+
+          {isOwner ? (
+            <OwnerUserPanel
+              users={managedUsers}
+              onCreate={handleCreateUser}
+              loading={userCreateLoading}
+              className="owner-stage-user-panel"
+            />
+          ) : null}
+        </div>
 
         {isOwner ? (
           <OwnerControls
@@ -949,32 +964,25 @@ function App() {
           ))}
         </div>
 
+        {error ? <p className="chat-error error-text">{error}</p> : null}
+
         <form className="composer composer-sticky" onSubmit={handleSend}>
-          <textarea
-            ref={composerRef}
-            rows="1"
-            placeholder={
-              isOwner
-                ? "Schreibe eine Nachricht oder einen Bildprompt. Für RAG möglichst konkret nach Unterlagen, Projekten oder Skills fragen."
-                : "Zum Beispiel: Welche Projekte zeigen praktische Erfahrung mit Python, APIs oder Automatisierung?"
-            }
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              resizeComposer(event.target);
-            }}
-          />
-          <div className="composer-footer">
-            {error ? (
-              <p className="error-text">{error}</p>
-            ) : (
-              <span className="muted">
-                {workspaceLoading
-                  ? "Workspace wird synchronisiert..."
-                  : `Aktueller Modus: ${activeMode} | Modell: ${activeModel || selectedModel || "unbekannt"}`}
-              </span>
-            )}
-            <button type="submit" disabled={chatLoading || !selectedModel}>
+          <div className="composer-row">
+            <textarea
+              ref={composerRef}
+              rows="1"
+              placeholder={
+                isOwner
+                  ? "Schreibe eine Nachricht oder einen Bildprompt. Für RAG möglichst konkret nach Unterlagen, Projekten oder Skills fragen."
+                  : "Zum Beispiel: Welche Projekte zeigen praktische Erfahrung mit Python, APIs oder Automatisierung?"
+              }
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                resizeComposer(event.target);
+              }}
+            />
+            <button type="submit" disabled={chatLoading || !selectedModel || workspaceLoading}>
               {chatLoading ? "Antwort wird erstellt..." : "Senden"}
             </button>
           </div>
