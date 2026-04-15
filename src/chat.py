@@ -95,6 +95,15 @@ def get_session(username: str, session_id: str) -> dict:
         return _serialize_session(chat_session)
 
 
+def delete_session(username: str, session_id: str) -> dict:
+    with session_scope() as db:
+        chat_session = db.get(ChatSession, session_id)
+        if not chat_session or chat_session.username != username:
+            raise ValueError("Session not found.")
+        db.delete(chat_session)
+    return {"id": session_id, "deleted": True}
+
+
 def _direct_chat_messages(session_id: str) -> list[dict[str, str]]:
     with SessionLocal() as db:
         rows = (

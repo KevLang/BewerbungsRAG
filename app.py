@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 
 from src.auth import AuthUser, authenticate, create_managed_user, get_user, list_managed_users, serialize_user
-from src.chat import ask_question, create_session, get_messages, get_session, list_sessions
+from src.chat import ask_question, create_session, delete_session, get_messages, get_session, list_sessions
 from src.config import get_settings
 from src.database import get_state, init_db, list_documents
 from src.ingestion import ensure_index_ready, run_batch_ingestion
@@ -282,6 +282,15 @@ def session_details(user, session_id: str):
 def session_messages(user, session_id: str):
     try:
         return jsonify({"messages": get_messages(user.username, session_id)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@app.delete("/api/sessions/<session_id>")
+@login_required
+def session_delete(user, session_id: str):
+    try:
+        return jsonify(delete_session(user.username, session_id))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
 

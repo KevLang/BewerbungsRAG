@@ -161,6 +161,7 @@ button:disabled {
   color: var(--accent-strong);
   border: 1px solid var(--line);
   box-shadow: none;
+  white-space: nowrap;
 }
 
 .app-shell {
@@ -231,6 +232,13 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.panel-header > *,
+.composer-footer > *,
+.message-meta > * {
+  min-width: 0;
 }
 
 .session-header {
@@ -239,12 +247,22 @@ button:disabled {
 
 .brand-card {
   display: grid;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.owner-card,
+.employer-card {
+  padding: 16px;
+  border-radius: 24px;
+}
+
+.owner-card {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.68);
 }
 
 .employer-card {
-  padding: 20px;
-  border-radius: 24px;
   background: linear-gradient(180deg, rgba(232, 240, 254, 0.92) 0%, rgba(255, 255, 255, 0.9) 100%);
   border: 1px solid rgba(26, 115, 232, 0.14);
 }
@@ -270,9 +288,23 @@ button:disabled {
 
 .employer-summary {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   color: var(--muted);
   line-height: 1.55;
+}
+
+.brand-card h1 {
+  margin: 0;
+  line-height: 1.1;
+}
+
+.brand-card p {
+  margin: 0;
+}
+
+.access-note {
+  color: var(--muted);
+  line-height: 1.4;
 }
 
 .disclaimer {
@@ -348,8 +380,8 @@ button:disabled {
 
 .upload-form {
   display: grid;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 12px;
   border-radius: 20px;
   border: 1px dashed var(--line-strong);
   background: rgba(247, 250, 255, 0.9);
@@ -357,12 +389,18 @@ button:disabled {
 
 .file-input {
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .file-input span {
   font-size: 0.92rem;
   font-weight: 600;
+}
+
+.file-input input[type="file"] {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .upload-actions {
@@ -389,14 +427,33 @@ button:disabled {
 }
 
 .session-item {
+  position: relative;
   display: grid;
-  gap: 2px;
-  text-align: left;
-  padding: 10px 12px;
+  padding: 0;
   box-shadow: 0 8px 18px rgba(17, 24, 39, 0.04);
   min-height: 0;
   color: var(--text);
   border-color: var(--line-strong);
+  overflow: hidden;
+}
+
+.session-item-button {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 12px 54px 12px 12px;
+  background: transparent;
+  color: inherit;
+  border: none;
+  box-shadow: none;
+}
+
+.session-item-button:hover:not(:disabled),
+.session-item-button:focus-visible {
+  transform: none;
+  box-shadow: none;
+  background: transparent;
 }
 
 .session-item strong {
@@ -404,8 +461,7 @@ button:disabled {
 }
 
 .session-item:hover,
-.session-item:hover:not(:disabled) {
-  transform: none;
+.session-item:focus-within {
   border-color: var(--line-strong);
   box-shadow: 0 10px 22px rgba(17, 24, 39, 0.08);
 }
@@ -420,6 +476,33 @@ button:disabled {
   border-color: rgba(26, 115, 232, 0.3);
   background: var(--accent-soft);
   color: var(--text);
+}
+
+.session-delete-button {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(201, 31, 53, 0.1);
+  color: #c91f35;
+  border: 1px solid rgba(201, 31, 53, 0.18);
+  box-shadow: none;
+}
+
+.session-delete-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.session-delete-button:hover:not(:disabled),
+.session-delete-button:focus-visible {
+  background: rgba(201, 31, 53, 0.16);
+  box-shadow: none;
 }
 
 .message,
@@ -480,12 +563,13 @@ button:disabled {
 
 .user-form {
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 .user-form label {
   display: grid;
   gap: 6px;
+  line-height: 1.35;
 }
 
 .user-list {
@@ -570,7 +654,7 @@ button:disabled {
   position: sticky;
   bottom: 20px;
   z-index: 5;
-  padding: 18px 18px 14px;
+  padding: 14px 16px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 28px;
   background: rgba(255, 255, 255, 0.98);
@@ -579,14 +663,14 @@ button:disabled {
 }
 
 .composer-sticky textarea {
-  min-height: 24px;
+  min-height: 1.5em;
   max-height: 180px;
   padding: 0;
   border: none;
   background: transparent;
   box-shadow: none;
   line-height: 1.5;
-  overflow-y: auto;
+  overflow-y: hidden;
   resize: none;
 }
 
@@ -630,5 +714,36 @@ button:disabled {
 
   .owner-toolbar {
     max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-shell {
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .sidebar,
+  .chat-stage {
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .owner-card,
+  .employer-card {
+    padding: 14px;
+  }
+
+  .upload-actions,
+  .composer-footer {
+    align-items: flex-start;
+  }
+
+  .session-item-button {
+    padding-right: 50px;
   }
 }

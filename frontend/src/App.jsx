@@ -37,6 +37,32 @@ function formatBytes(value) {
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatAccessLabel(value, role) {
+  const trimmed = (value || "").trim();
+  const normalized = trimmed.toLowerCase();
+
+  if (normalized === "arbeitgeber" || (!trimmed && role === "employer")) {
+    return "Arbeitgeber";
+  }
+
+  if (normalized === "owner" || (!trimmed && role === "owner")) {
+    return "Owner";
+  }
+
+  return trimmed || (role === "owner" ? "Owner" : "Arbeitgeber");
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M9 3h6l1 2h4v2H4V5h4l1-2Zm1 7h2v7h-2v-7Zm4 0h2v7h-2v-7ZM7 10h2v7H7v-7Zm-1 10h12l1-12H5l1 12Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 function LoginView({ onLogin, loading, error }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -78,7 +104,7 @@ function LoginView({ onLogin, loading, error }) {
   );
 }
 
-function SessionList({ sessions, activeSessionId, onSelect, onCreate, isOwner }) {
+function SessionList({ sessions, activeSessionId, onSelect, onCreate, onDelete, isOwner }) {
   return (
     <div className="panel session-panel">
       <div className="panel-header session-header">
@@ -89,15 +115,25 @@ function SessionList({ sessions, activeSessionId, onSelect, onCreate, isOwner })
       </div>
       <div className="session-list">
         {sessions.map((chatSession) => (
-          <button
+          <article
             key={chatSession.id}
             className={chatSession.id === activeSessionId ? "session-item active" : "session-item"}
-            onClick={() => onSelect(chatSession.id)}
           >
-            <strong>{chatSession.title}</strong>
-            <span>{isOwner ? chatSession.selected_model || "kein Modell" : "Dokumentbasierte Antwort"}</span>
-            <span>{formatDate(chatSession.updated_at)}</span>
-          </button>
+            <button type="button" className="session-item-button" onClick={() => onSelect(chatSession.id)}>
+              <strong>{chatSession.title}</strong>
+              <span>{isOwner ? chatSession.selected_model || "kein Modell" : "Dokumentbasierte Antwort"}</span>
+              <span>{formatDate(chatSession.updated_at)}</span>
+            </button>
+            <button
+              type="button"
+              className="session-delete-button"
+              onClick={() => onDelete(chatSession.id)}
+              aria-label={`Gespraech "${chatSession.title}" loeschen`}
+              title="Gespraech loeschen"
+            >
+              <TrashIcon />
+            </button>
+          </article>
         ))}
         {!sessions.length ? <p className="muted">Noch keine gespeicherten Gespräche.</p> : null}
       </div>
@@ -423,8 +459,17 @@ function App() {
       return;
     }
 
+    element.style.overflowY = "hidden";
+    element.style.height = "";
+
+    if (!element.value) {
+      return;
+    }
+
     element.style.height = "0px";
-    element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+    const nextHeight = Math.min(element.scrollHeight, 180);
+    element.style.height = `${nextHeight}px`;
+    element.style.overflowY = element.scrollHeight > 180 ? "auto" : "hidden";
   }
 
   async function loadWorkspace(preferredSessionId = null, roleOverride = null) {
@@ -609,6 +654,27 @@ function App() {
     }
   };
 
+  const handleDeleteSession = async (sessionId) => {
+    const targetSession = sessions.find((entry) => entry.id === sessionId);
+    if (!targetSession) {
+      return;
+    }
+
+    if (!window.confirm(`Soll das Gespraech "${targetSession.title}" wirklich geloescht werden?`)) {
+      return;
+    }
+
+    setError("");
+
+    try {
+      await api.deleteSession(sessionId);
+      const preferredSessionId = activeSessionId === sessionId ? null : activeSessionId;
+      await loadWorkspace(preferredSessionId, user?.role);
+    } catch (sessionError) {
+      handleRequestError(sessionError);
+    }
+  };
+
   const handleUploadDocuments = async (files) => {
     setAdminFeedback(null);
     setError("");
@@ -734,7 +800,7 @@ function App() {
   return (
     <main className={isOwner ? "app-shell owner-layout" : "app-shell employer-layout"}>
       <aside className={isOwner ? "sidebar owner-sidebar" : "sidebar employer-sidebar"}>
-        <div className={isOwner ? "brand-card" : "brand-card employer-card"}>
+        <div className={isOwner ? "brand-card owner-card" : "brand-card employer-card"}>
           <div className="badge-row">
             <p className={isOwner ? "eyebrow" : "eyebrow emphasis"}>{isOwner ? "OWNER WORKSPACE" : "ARBEITGEBER-ZUGANG"}</p>
           </div>
@@ -742,16 +808,15 @@ function App() {
             <img className="profile-image" src={employerProfileImageUrl} alt={profile.profile_name || "Profilbild"} />
           ) : null}
           <h1>{profile.profile_name || "Kevin Langenmair"}</h1>
-          <p className="muted">{profile.profile_tagline || "Technikaffin&Lösungsorientiert"}</p>
           {isOwner ? (
-            <p className="muted">Angemeldet als {user.display_name}</p>
+            <p className="access-note">Angemeldet als {formatAccessLabel(user.display_name, user.role)}</p>
           ) : (
             <div className="employer-summary">
               <p className="disclaimer">
                 Hinweis: Trotz dokumentbasierter Auswertung kann wegen möglicher Halluzinationen der Modelle keine
                 hundertprozentige Garantie für die Richtigkeit aller Angaben gegeben werden.
               </p>
-              <p>Angemeldet als {user.display_name}</p>
+              <p className="access-note">Angemeldet als {formatAccessLabel(user.display_name, user.role)}</p>
             </div>
           )}
         </div>
@@ -761,6 +826,7 @@ function App() {
           activeSessionId={activeSessionId}
           onSelect={handleSessionSelect}
           onCreate={handleNewSession}
+          onDelete={handleDeleteSession}
           isOwner={isOwner}
         />
 

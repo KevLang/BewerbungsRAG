@@ -58,6 +58,10 @@ export const api = {
     }),
   sessions: () => request("/api/sessions"),
   session: (sessionId) => request(`/api/sessions/${sessionId}`),
+  deleteSession: (sessionId) =>
+    request(`/api/sessions/${sessionId}`, {
+      method: "DELETE",
+    }),
   createSession: (title, chatMode, selectedModel) =>
     request("/api/sessions", {
       method: "POST",
