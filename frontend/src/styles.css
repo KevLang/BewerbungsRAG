@@ -482,8 +482,8 @@ button:disabled {
 }
 
 .user-admin-panel.owner-stage-user-panel {
-  min-height: 430px;
-  max-height: 430px;
+  min-height: 460px;
+  max-height: 460px;
   grid-column: 2;
   align-self: start;
 }
@@ -792,13 +792,34 @@ button:disabled {
 
 .user-form {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .user-form label {
   display: grid;
-  gap: 6px;
-  line-height: 1.35;
+  gap: 4px;
+  line-height: 1.2;
+  font-size: 0.9rem;
+}
+
+.user-admin-panel h2 {
+  margin-bottom: 8px;
+}
+
+.user-admin-panel input,
+.user-admin-panel select {
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 14px;
+}
+
+.user-admin-panel button[type="submit"] {
+  min-height: 40px;
+  padding: 9px 12px;
+}
+
+.user-admin-panel .user-list {
+  gap: 8px;
 }
 
 .user-list {
@@ -810,10 +831,11 @@ button:disabled {
 .user-row {
   display: grid;
   gap: 2px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--surface-strong);
+  font-size: 0.86rem;
 }
 
 .toolbar-row {
