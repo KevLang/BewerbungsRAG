@@ -63,6 +63,14 @@ function TrashIcon() {
   );
 }
 
+function ChevronIcon({ expanded }) {
+  return (
+    <svg className={expanded ? "chevron-icon expanded" : "chevron-icon"} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function LoginView({ onLogin, loading, error }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -75,11 +83,11 @@ function LoginView({ onLogin, loading, error }) {
   return (
     <main className="login-shell">
       <section className="login-card">
-        <p className="eyebrow">GESCHUETZTER ZUGANG</p>
-        <h1>Bewerbungs-Chat</h1>
-        <p className="intro">
-          Owner erhalten ein flexibles Mammouth-Frontend. Arbeitgeber erhalten einen dokumentbasierten RAG-Zugang.
-        </p>
+        <div className="login-brand">
+          <img className="login-logo" src="/gleitai.svg" alt="" aria-hidden="true" />
+          <p className="eyebrow">GESCHUETZTER ZUGANG</p>
+          <h1 className="login-wordmark">Gleit AI</h1>
+        </div>
         <form className="login-form" onSubmit={submit}>
           <label>
             Benutzername
@@ -261,6 +269,7 @@ function OwnerKnowledgePanel({
   onResetRag,
 }) {
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [collapsed, setCollapsed] = useState(true);
   const inputRef = useRef(null);
 
   const accept = (systemStatus?.allowed_extensions || []).map((extension) => `.${extension}`).join(",");
@@ -279,23 +288,33 @@ function OwnerKnowledgePanel({
   };
 
   return (
-    <div className="panel knowledge-panel owner-knowledge-panel">
+    <div className={collapsed ? "panel knowledge-panel owner-knowledge-panel collapsed" : "panel knowledge-panel owner-knowledge-panel"}>
       <div className="panel-header">
-        <h2>Wissensbasis</h2>
-        <div className="panel-actions">
-          <button className="ghost-button" onClick={onReindex} disabled={reindexLoading || embeddingResetLoading}>
-            {reindexLoading ? "Indexiert..." : "Embedding-Run"}
-          </button>
-          <button
-            type="button"
-            className="ghost-button danger-ghost-button"
-            onClick={onResetEmbeddings}
-            disabled={embeddingResetLoading || uploadLoading || reindexLoading || resetLoading}
-          >
-            {embeddingResetLoading ? "Loescht..." : "Embedding-Modell loeschen"}
-          </button>
-        </div>
+        <button
+          type="button"
+          className="panel-toggle"
+          onClick={() => setCollapsed((current) => !current)}
+          aria-expanded={!collapsed}
+        >
+          <span>Wissensbasis</span>
+          <ChevronIcon expanded={!collapsed} />
+        </button>
       </div>
+      {!collapsed ? (
+        <>
+          <div className="panel-actions">
+            <button className="ghost-button" onClick={onReindex} disabled={reindexLoading || embeddingResetLoading}>
+              {reindexLoading ? "Indexiert..." : "Embedding-Run"}
+            </button>
+            <button
+              type="button"
+              className="ghost-button danger-ghost-button"
+              onClick={onResetEmbeddings}
+              disabled={embeddingResetLoading || uploadLoading || reindexLoading || resetLoading}
+            >
+              {embeddingResetLoading ? "Löscht..." : "Embedding-Modell löschen"}
+            </button>
+          </div>
       <div className="knowledge-meta">
         <p className="muted">
           Letzter Indexlauf: {indexStatus?.indexed_at ? formatDate(indexStatus.indexed_at) : "noch nicht erfolgt"}
@@ -336,8 +355,8 @@ function OwnerKnowledgePanel({
 
       <div className="reset-panel">
         <div className="reset-panel-copy">
-          <strong>RAG zuruecksetzen</strong>
-          <p className="muted">Loescht Wissensbasis, strukturierte Daten und hochgeladene Unterlagen. Der Profilbereich bleibt erhalten.</p>
+          <strong>RAG zurücksetzen</strong>
+          <p className="muted">Löscht Wissensbasis, strukturierte Daten und hochgeladene Unterlagen. Der Profilbereich bleibt erhalten.</p>
         </div>
         <button
           type="button"
@@ -345,7 +364,7 @@ function OwnerKnowledgePanel({
           onClick={onResetRag}
           disabled={resetLoading || uploadLoading || reindexLoading || embeddingResetLoading}
         >
-          {resetLoading ? "Setzt zurueck..." : "RAG zuruecksetzen"}
+          {resetLoading ? "Setzt zurück..." : "RAG zurücksetzen"}
         </button>
       </div>
 
@@ -360,6 +379,8 @@ function OwnerKnowledgePanel({
         ))}
         {!documents.length ? <p className="muted">Keine Dokumente indiziert.</p> : null}
       </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -762,7 +783,7 @@ function App() {
   const handleResetEmbeddings = async () => {
     if (
       !window.confirm(
-        "Soll der Embedding-Index wirklich geloescht werden? Die hochgeladenen Dateien bleiben erhalten und koennen danach neu indiziert werden.",
+        "Soll der Embedding-Index wirklich gelöscht werden? Die hochgeladenen Dateien bleiben erhalten und können danach neu indiziert werden.",
       )
     ) {
       return;
@@ -778,7 +799,7 @@ function App() {
       if (refreshed) {
         setAdminFeedback({
           kind: payload.errors?.length ? "info" : "success",
-          text: payload.message || "Der Embedding-Index wurde geloescht.",
+          text: payload.message || "Der Embedding-Index wurde gelöscht.",
         });
       }
     } catch (resetError) {
@@ -1015,13 +1036,17 @@ function App() {
           ) : null}
         </div>
 
+        {!messages.length && isOwner ? (
+          <p className="owner-chat-hint muted">
+            Starte eine Unterhaltung und wechsle bei Bedarf zwischen Flaggschiff-, effizienten, RAG- oder Bildmodellen.
+          </p>
+        ) : null}
+
         <div className="message-list">
-          {!messages.length ? (
+          {!messages.length && !isOwner ? (
             <div className="empty-state">
               <p>
-                {isOwner
-                  ? "Starte eine Unterhaltung und wechsle bei Bedarf zwischen Flaggschiff-, effizienten, RAG- oder Bildmodellen."
-                  : "Stellen Sie eine konkrete Frage zu Erfahrung, Projekten, Skills oder Motivation."}
+                Stellen Sie eine konkrete Frage zu Erfahrung, Projekten, Skills oder Motivation.
               </p>
             </div>
           ) : null}

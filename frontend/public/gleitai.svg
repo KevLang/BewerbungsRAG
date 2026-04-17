@@ -1,0 +1,20 @@
+<svg width="400" height="250" viewBox="0 0 400 250" xmlns="http://www.w3.org/2000/svg">
+  <path
+    d="M 50 200 L 350 200 L 350 100 Z"
+    fill="#A0A0A0"
+    stroke="#404040"
+    stroke-width="5"
+    stroke-linejoin="round"
+  />
+  <rect
+    x="140"
+    y="95"
+    width="120"
+    height="70"
+    fill="#C0C0C0"
+    stroke="#404040"
+    stroke-width="5"
+    stroke-linejoin="round"
+    transform="rotate(-18.4, 200, 130)"
+  />
+</svg>
