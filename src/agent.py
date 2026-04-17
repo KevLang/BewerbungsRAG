@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from src.config import get_embeddings, get_llm, get_settings
 from src.database import engine
-from src.tools import list_available_documents
+from src.tools import hybrid_search, list_available_documents
 
 
 def _get_vectorstore() -> PGVector:
@@ -49,6 +49,11 @@ def _is_documents_question(question: str) -> bool:
 def _is_cv_fact_question(question: str) -> bool:
     q = (question or "").lower()
     fact_patterns = [
+        "software",
+        "softwarekenntnis",
+        "softwarekenntnisse",
+        "tool",
+        "tools",
         "skill",
         "skills",
         "kenntnis",
@@ -77,21 +82,26 @@ def _is_cv_fact_question(question: str) -> bool:
     return any(pattern in q for pattern in fact_patterns)
 
 
+def _is_cv_source(source: dict[str, Any]) -> bool:
+    haystack = " ".join(
+        [
+            str(source.get("document_title") or ""),
+            str(source.get("relative_path") or ""),
+        ]
+    ).lower()
+    return any(marker in haystack for marker in ("lebenslauf", "/cv", "curriculum", "resume"))
+
+
 def _prefer_cv_sources(question: str, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not _is_cv_fact_question(question):
         return sources
 
-    cv_sources = []
-    for source in sources:
-        haystack = " ".join(
-            [
-                str(source.get("document_title") or ""),
-                str(source.get("relative_path") or ""),
-            ]
-        ).lower()
-        if "lebenslauf" in haystack or "/cv" in haystack or "curriculum" in haystack:
-            cv_sources.append(source)
-    return cv_sources
+    cv_sources = [source for source in sources if _is_cv_source(source)]
+    if not cv_sources:
+        return sources
+
+    other_sources = [source for source in sources if not _is_cv_source(source)]
+    return cv_sources + other_sources
 
 
 def _format_documents_answer(docs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -162,7 +172,7 @@ def _structured_hits(question: str) -> list[dict[str, Any]]:
         "FROM document_rows dr "
         "JOIN document_metadata dm ON dm.id = dr.dataset_id "
         "WHERE " + " OR ".join(f"dr.row_data::text ILIKE :pattern_{idx}" for idx in range(len(patterns))) + " "
-        "LIMIT 6;"
+        "LIMIT 8;"
     )
     params = {f"pattern_{idx}": pattern for idx, pattern in enumerate(patterns)}
     with engine.connect() as conn:
@@ -180,7 +190,10 @@ def _structured_hits(question: str) -> list[dict[str, Any]]:
 
 
 def _vector_hits(question: str) -> list[dict[str, Any]]:
-    docs = _get_vectorstore().similarity_search(question, k=max(get_settings().max_context_chunks, 4))
+    docs = _get_vectorstore().similarity_search(
+        question,
+        k=max(get_settings().max_context_chunks + 6, 12),
+    )
     results: list[dict[str, Any]] = []
     for doc in docs:
         results.append(
@@ -192,6 +205,31 @@ def _vector_hits(question: str) -> list[dict[str, Any]]:
             }
         )
     return results
+
+
+def _hybrid_hits(question: str) -> list[dict[str, Any]]:
+    try:
+        payload = json.loads(str(hybrid_search.invoke({"query": question})))
+    except Exception:
+        return []
+
+    context_items = payload.get("context")
+    if not isinstance(context_items, list):
+        return []
+
+    hits: list[dict[str, Any]] = []
+    for item in context_items:
+        if not isinstance(item, dict):
+            continue
+        hits.append(
+            {
+                "document_title": str(item.get("document_title") or "RAG-Quelle"),
+                "relative_path": str(item.get("relative_path") or ""),
+                "excerpt": _normalize_excerpt(str(item.get("excerpt") or "")),
+                "kind": str(item.get("retrieval_kind") or "hybrid"),
+            }
+        )
+    return hits
 
 
 def _build_context(sources: list[dict[str, Any]]) -> str:
@@ -223,14 +261,15 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
     if _is_documents_question(question):
         return _format_documents_answer(docs)
 
-    sources = _unique_sources(_vector_hits(question) + _structured_hits(question))[: max(get_settings().max_context_chunks, 6)]
-    sources = _prefer_cv_sources(question, sources)
+    candidate_sources = _unique_sources(_hybrid_hits(question) + _vector_hits(question) + _structured_hits(question))
+    prioritized_sources = _prefer_cv_sources(question, candidate_sources)
+    sources = prioritized_sources[: max(get_settings().max_context_chunks + 6, 12)]
     if not sources:
         return {
             "answer": (
                 "Dazu liegen in der Wissensbasis aktuell keine belastbaren Informationen vor. "
-                "Bei faktenbasierten Fragen werden ausschließlich Angaben aus dem Lebenslauf verwendet, "
-                "und dafür war keine ausreichende Quelle verfügbar."
+                "Bei faktenbasierten Fragen werden primaer Lebenslauf und andere klar belegbare Unterlagen "
+                "herangezogen, und dafuer war keine ausreichende Quelle verfuegbar."
             ),
             "sources": [],
         }
@@ -251,8 +290,11 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
                 "Vermeiden Sie Druck, Uebertreibungen, Spekulationen und erfundene Details. "
                 "Nutzen Sie den Gespraechsverlauf nur fuer Kontext, niemals als eigenstaendige Faktenquelle. "
                 "Bei faktenbasierten Fragen zu Skills, Abschluessen, Ausbildungen, Berufserfahrung, Technologien, "
-                "Zertifikaten oder Qualifikationen duerfen nur Informationen aus dem Lebenslauf verwendet werden. "
-                "Aussagen aus Anschreiben oder Motivationsunterlagen zaehlen dafuer nicht als belastbare Faktenquelle. "
+                "Zertifikaten oder Qualifikationen priorisieren Sie den Lebenslauf sowie andere Unterlagen mit "
+                "konkreten, nachpruefbaren Angaben. "
+                "Aussagen aus Anschreiben oder Motivationsunterlagen duerfen nur ergaenzend verwendet werden, wenn "
+                "sie konkrete belegbare Fakten enthalten; reine Absichts- oder Motivationsaussagen gelten nicht als "
+                "belastbare Faktenquelle. "
                 "Beispiele fuer unzulaessige Ableitungen: Lernbereitschaft oder Zukunftsabsichten aus Anschreiben "
                 "duerfen nicht als vorhandener Skill oder praktische Erfahrung dargestellt werden. "
                 "Anschreiben duerfen nur fuer Motivation, Interessen, Wechselgruende oder Selbstdarstellung verwendet werden. "

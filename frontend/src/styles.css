@@ -456,7 +456,7 @@ button:disabled {
 }
 
 .owner-chat-top {
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 310px);
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 290px);
 }
 
 .chat-header {
@@ -482,14 +482,27 @@ button:disabled {
 }
 
 .user-admin-panel.owner-stage-user-panel {
-  min-height: 460px;
-  max-height: 460px;
+  min-height: auto;
+  max-height: none;
   grid-column: 2;
   align-self: start;
 }
 
 .owner-top-toolbar {
   width: 100%;
+}
+
+.collapsible-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(247, 250, 255, 0.82);
+}
+
+.collapsible-card .user-list {
+  max-height: 160px;
 }
 
 .owner-chat-hint {
@@ -528,6 +541,10 @@ button:disabled {
 .panel-toggle:focus-visible {
   transform: none;
   box-shadow: none;
+}
+
+.section-toggle {
+  font-size: 0.94rem;
 }
 
 .chevron-icon {

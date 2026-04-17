@@ -204,6 +204,8 @@ function OwnerUserPanel({ users, onCreate, loading, className = "" }) {
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("employer");
+  const [createOpen, setCreateOpen] = useState(true);
+  const [usersOpen, setUsersOpen] = useState(false);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -217,7 +219,17 @@ function OwnerUserPanel({ users, onCreate, loading, className = "" }) {
   return (
     <div className={`panel user-admin-panel ${className}`.trim()}>
       <h2>Zugänge</h2>
-      <form className="user-form" onSubmit={submit}>
+      <div className="collapsible-card">
+        <button
+          type="button"
+          className="panel-toggle section-toggle"
+          onClick={() => setCreateOpen((current) => !current)}
+          aria-expanded={createOpen}
+        >
+          <span>Neuer User</span>
+          <ChevronIcon expanded={createOpen} />
+        </button>
+        {createOpen ? <form className="user-form" onSubmit={submit}>
         <label>
           Benutzername
           <input value={username} onChange={(event) => setUsername(event.target.value)} required />
@@ -240,8 +252,19 @@ function OwnerUserPanel({ users, onCreate, loading, className = "" }) {
         <button type="submit" disabled={loading}>
           {loading ? "Wird erstellt..." : "Nutzer anlegen"}
         </button>
-      </form>
-      <div className="user-list">
+      </form> : null}
+      </div>
+      <div className="collapsible-card">
+        <button
+          type="button"
+          className="panel-toggle section-toggle"
+          onClick={() => setUsersOpen((current) => !current)}
+          aria-expanded={usersOpen}
+        >
+          <span>Vorhandene User</span>
+          <ChevronIcon expanded={usersOpen} />
+        </button>
+        {usersOpen ? <div className="user-list">
         {users.map((entry) => (
           <div key={`${entry.username}-${entry.role}`} className="user-row">
             <strong>{entry.display_name || entry.username}</strong>
@@ -249,6 +272,8 @@ function OwnerUserPanel({ users, onCreate, loading, className = "" }) {
             <span>{entry.role}</span>
           </div>
         ))}
+          {!users.length ? <p className="muted">Noch keine User vorhanden.</p> : null}
+        </div> : null}
       </div>
     </div>
   );
