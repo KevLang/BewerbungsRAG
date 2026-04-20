@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+"""LangChain tools used by the retrieval layer."""
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 import json
@@ -41,6 +43,8 @@ class RetrievalHit:
 
 
 def _validate_read_only_sql(sql_query: str) -> str | None:
+    # Guardrails keep the exposed SQL tool read-only and scoped to the
+    # application data tables.
     normalized = (sql_query or "").strip()
     if not normalized:
         return "Leere SQL-Abfragen sind nicht erlaubt."
@@ -223,6 +227,8 @@ def _fuse_with_rrf(vector_hits: list[RetrievalHit], fts_hits: list[RetrievalHit]
 
     def merge_hits(hits: list[RetrievalHit], channel: str) -> None:
         for hit in hits:
+            # Reciprocal Rank Fusion rewards agreement between retrieval
+            # channels without assuming their raw scores are comparable.
             rrf_component = 1.0 / (_RRF_K + hit.rank)
             existing = fused.get(hit.key)
             if existing is None:
@@ -341,6 +347,8 @@ def hybrid_search(query: str) -> str:
     und vorbereiteten Top-10-Kandidaten fuer optionales Re-Ranking.
     """
     try:
+        # Run semantic vector retrieval and PostgreSQL full-text search in
+        # parallel to keep latency bounded.
         with ThreadPoolExecutor(max_workers=2) as executor:
             vector_future = executor.submit(_vector_search, query)
             fts_future = executor.submit(_fts_search, query)

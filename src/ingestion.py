@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+"""Ingestion pipeline for the Bewerbungs-RAG knowledge base.
+
+Files from data/ are normalized into:
+- document metadata for the admin UI
+- optional structured rows for CSV/XLSX queries
+- text chunks embedded into pgvector for retrieval
+"""
+
 import base64
 import io
 import os
@@ -111,6 +119,7 @@ def _extract_text_from_images(image_urls: list[str], source_name: str) -> str:
     results: list[str] = []
     batch_size = 3
     for start in range(0, len(image_urls), batch_size):
+        # Batch OCR requests to keep payload sizes bounded on multi-page PDFs.
         batch = image_urls[start : start + batch_size]
         text = client.extract_text_from_images(batch, source_name=source_name)
         if text.strip():
@@ -175,6 +184,8 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
                         loaded_docs = PyPDFLoader(str(path)).load()
                         doc_type = "unstructured"
                         if not _pdf_contains_text(loaded_docs):
+                            # Scanned PDFs often contain no machine-readable
+                            # text. In that case render pages and OCR them.
                             ocr_text = _extract_text_from_images(_render_pdf_pages(path), relative_path)
                             loaded_docs = [Document(page_content=ocr_text, metadata={"source": relative_path})]
                             doc_type = "unstructured_ocr"
@@ -199,6 +210,9 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
                     df = _read_structured_file(str(path))
                     records = df.astype(object).where(pd.notna(df), None).to_dict(orient="records")
 
+                    # Structured files are stored twice: as raw rows for exact
+                    # lookup and as flattened text so RAG can still reference
+                    # their contents semantically.
                     _upsert_meta(db, relative_path, file_name, "structured", str(list(df.columns)))
                     db.query(DocumentRow).filter(DocumentRow.dataset_id == relative_path).delete()
                     db.add_all(DocumentRow(dataset_id=relative_path, row_data=row) for row in records)
@@ -221,6 +235,8 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
                     chunk_count += len(split_docs)
 
                 elif extension in {"png", "jpg", "jpeg", "webp"}:
+                    # Images are OCR-only sources; they do not produce
+                    # structured rows.
                     ocr_text = _extract_text_from_images([_file_to_data_url(path)], relative_path)
                     loaded_docs = [
                         Document(
@@ -242,10 +258,13 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
         stale_docs = db.query(DocumentMetadata).all()
         for stale in stale_docs:
             if stale.id not in seen_ids:
+                # Remove metadata for files that disappeared from data/.
                 db.query(DocumentRow).filter(DocumentRow.dataset_id == stale.id).delete()
                 db.delete(stale)
 
     if all_text_docs:
+        # LangChain's indexing helper updates only changed sources and cleans up
+        # stale vector entries for removed files.
         indexing_stats = index(
             all_text_docs,
             record_manager,
@@ -292,6 +311,8 @@ def reset_embedding_index() -> dict:
         record_manager.delete_keys(record_keys)
 
     try:
+        # Clear both the record-manager bookkeeping and the backing pgvector
+        # collection so a later reindex starts from a clean slate.
         embeddings = get_embeddings()
         vectorstore = PGVector(
             embeddings=embeddings,
@@ -384,6 +405,8 @@ def reset_rag_state(remove_files: bool = True) -> dict:
             if not _is_within_directory(file_path, target_dir):
                 continue
             if protected_resolved and file_path == protected_resolved:
+                # Preserve the profile image so the employer landing view still
+                # has branding even after a full knowledge reset.
                 preserved_files.append(document_id)
                 continue
             if not file_path.exists():

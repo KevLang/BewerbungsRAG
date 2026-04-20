@@ -1,3 +1,5 @@
+// Central fetch wrapper so credentials, JSON handling and API error mapping
+// stay consistent across the UI.
 async function request(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {

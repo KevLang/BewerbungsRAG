@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+"""RAG answer generation over uploaded application documents."""
+
 from datetime import datetime
 import json
 import re
@@ -93,6 +95,8 @@ def _is_cv_source(source: dict[str, Any]) -> bool:
 
 
 def _prefer_cv_sources(question: str, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # For factual qualification questions, rank CV-like sources first because
+    # they are usually the most reliable and least promotional.
     if not _is_cv_fact_question(question):
         return sources
 
@@ -163,6 +167,8 @@ def _keyword_patterns(question: str) -> list[str]:
 
 
 def _structured_hits(question: str) -> list[dict[str, Any]]:
+    # Structured rows are searched separately because a semantic embedding may
+    # miss exact values hidden inside JSON-like tabular content.
     patterns = [f"%{question.strip()}%"] + _keyword_patterns(question)
     if not patterns:
         return []
@@ -263,6 +269,8 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
 
     candidate_sources = _unique_sources(_hybrid_hits(question) + _vector_hits(question) + _structured_hits(question))
     prioritized_sources = _prefer_cv_sources(question, candidate_sources)
+    # Keep a wider preselection than the final prompt budget so different
+    # retrieval channels can still contribute before truncation.
     sources = prioritized_sources[: max(get_settings().max_context_chunks + 6, 12)]
     if not sources:
         return {
@@ -279,6 +287,8 @@ def answer_user_question(question: str, chat_history, model_name: str | None = N
         [
             (
                 "system",
+                # The prompt deliberately constrains tone and evidence usage:
+                # positive framing is allowed, unsupported claims are not.
                 "Sie sind ein Bewerbungsassistent fuer potenzielle Arbeitgeber. "
                 "Nutzen Sie ausschliesslich die bereitgestellten Quellen als Faktenbasis. "
                 "Wenn eine Information dort nicht enthalten ist, sagen Sie das klar. "

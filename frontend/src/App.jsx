@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 
+// Shared formatting helpers keep the JSX below focused on state transitions
+// instead of repeated presentation logic.
 function formatDate(value) {
   if (!value) {
     return "unbekannt";
@@ -486,6 +488,8 @@ function App() {
   const activeModel = activeModelSpec?.id || selectedModel;
 
   function applyModelSelection(mode, model, availableModels = ownerModelOptions, roleOverride = user?.role) {
+    // Employers are pinned to RAG. Owners can move across the dynamic model
+    // catalog, so selection needs a few fallbacks.
     if (roleOverride !== "owner") {
       setSelectedFamily("rag");
       setSelectedModel(model || "");
@@ -509,6 +513,7 @@ function App() {
   }
 
   function resetWorkspaceState() {
+    // Clear all role-specific workspace state on logout or expired sessions.
     setUser(null);
     setManagedUsers([]);
     setDocuments([]);
@@ -559,6 +564,7 @@ function App() {
     setWorkspaceLoading(true);
 
     try {
+      // Load independent panels together to keep perceived startup latency low.
       const baseCalls = [api.health(), api.sessions(), api.models()];
       if (ownerView) {
         baseCalls.push(api.documents(), api.adminUsers(), api.systemStatus());
@@ -608,6 +614,8 @@ function App() {
       setActiveSessionId(chosenSessionId);
 
       if (chosenSessionId) {
+        // Session metadata and message history are fetched separately by the
+        // API, so keep them in sync here.
         const [messagesPayload, sessionPayload] = await Promise.all([api.messages(chosenSessionId), api.session(chosenSessionId)]);
         setMessages(messagesPayload.messages || []);
         applyModelSelection(sessionPayload.chat_mode || "chat", sessionPayload.selected_model || "", availableModels, role);
@@ -888,6 +896,8 @@ function App() {
     setError("");
 
     try {
+      // Optimistic rendering keeps the composer responsive while the backend
+      // persists the user message and computes the answer.
       const payload = await api.chat(question, activeSessionId, activeMode, activeModel || selectedModel);
 
       const assistantMessage = {
@@ -930,6 +940,8 @@ function App() {
   };
 
   useEffect(() => {
+    // When the owner switches model families, keep the selected model inside
+    // that family if possible.
     if (!isOwner) {
       setSelectedFamily("rag");
       return;

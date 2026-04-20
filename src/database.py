@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+"""Database models and persistence helpers.
+
+This module stores both classic app state (sessions, users, metadata) and the
+tabular source data that complements the pgvector embedding index.
+"""
+
 import json
 import time
 from contextlib import contextmanager
@@ -98,9 +104,12 @@ def init_db(retries: int = 20, delay_seconds: int = 2) -> None:
     for _ in range(retries):
         try:
             with engine.begin() as conn:
+                # pgvector is required for the embedding store used by RAG.
                 conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
             Base.metadata.create_all(bind=engine)
             with engine.begin() as conn:
+                # Keep lightweight schema evolution local to startup so older
+                # databases still work without a dedicated migration framework.
                 conn.execute(text("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS chat_mode VARCHAR(20) DEFAULT 'rag';"))
                 conn.execute(text("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS selected_model VARCHAR(120) DEFAULT '';"))
             return
@@ -114,6 +123,7 @@ def init_db(retries: int = 20, delay_seconds: int = 2) -> None:
 
 @contextmanager
 def session_scope():
+    # Small transactional helper used by write paths throughout the app.
     db = SessionLocal()
     try:
         yield db
@@ -158,6 +168,8 @@ def get_chat_history(session_id: str):
 
         history = []
         for row in rows:
+            # LangChain expects typed chat message objects, so the ORM rows are
+            # converted here once and reused by the RAG prompt builder.
             if row.role == "assistant":
                 history.append(AIMessage(content=row.content))
             else:

@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+"""Flask entrypoint for the Bewerbungs-RAG application.
+
+The file wires together authentication, chat/session APIs, document
+administration and static frontend delivery. Business logic lives in src/.
+"""
+
 from collections import deque
 from functools import wraps
 from pathlib import Path
@@ -19,6 +25,8 @@ from src.ingestion import ensure_index_ready, reset_embedding_index, reset_rag_s
 from src.model_catalog import list_models_for_user, resolve_model_for_user
 
 settings = get_settings()
+# Track failed logins in memory to slow down brute-force attempts without
+# introducing extra database state for a small deployment.
 FAILED_LOGIN_WINDOW_SECONDS = 15 * 60
 FAILED_LOGIN_LIMIT = 8
 FAILED_LOGIN_LOCKOUT_SECONDS = 15 * 60
@@ -42,10 +50,14 @@ if settings.cors_origins:
 
 init_db()
 if settings.auto_reindex_on_startup:
+    # Optional startup convenience for local/dev setups. Production can keep
+    # this disabled and trigger indexing explicitly after uploads.
     ensure_index_ready(force=False)
 
 
 def _profile_image_path() -> Path | None:
+    # Prefer profile-like filenames so employer views show the intended image,
+    # but fall back to the first generic image if needed.
     candidates = []
     for pattern in ("*bewerbungsfoto*", "*profil*", "*portrait*", "*foto*"):
         candidates.extend(settings.data_dir.glob(pattern + ".png"))
@@ -97,6 +109,7 @@ def _login_lockout_state(client_ip: str) -> tuple[bool, int]:
             return True, int(blocked_until - now)
 
         if not attempts:
+            # Drop empty buckets once the observation window has passed.
             FAILED_LOGIN_ATTEMPTS.pop(client_ip, None)
         else:
             state["blocked_until"] = 0.0
@@ -146,6 +159,8 @@ def owner_required(handler):
 
 @app.get("/api/health")
 def health():
+    # Health is intentionally anonymous, but richer workspace metadata is only
+    # exposed to authenticated users.
     payload = {"status": "ok"}
     user = _current_user()
     if user:
@@ -196,6 +211,8 @@ def login():
         _record_failed_login(client_ip)
         return jsonify({"error": "Invalid credentials."}), 401
 
+    # Reset the server-side session so earlier session data cannot leak across
+    # logins.
     _clear_failed_logins(client_ip)
     session.clear()
     session["username"] = user.username
@@ -391,6 +408,8 @@ def admin_upload_documents(user):
             errors.append({"file": original_name, "error": "File extension is not allowed."})
             continue
 
+        # Upload only stores files. Indexing is triggered separately so owners
+        # can batch multiple uploads before paying the embedding cost.
         target_path = settings.data_dir / safe_name
         upload.save(target_path)
         uploaded.append(
@@ -448,6 +467,7 @@ def frontend(path: str):
     if path and requested.exists() and requested.is_file():
         return send_from_directory(dist_dir, path)
 
+    # Support React client-side routing by falling back to index.html.
     index_path = dist_dir / "index.html"
     if index_path.exists():
         return send_from_directory(dist_dir, "index.html")

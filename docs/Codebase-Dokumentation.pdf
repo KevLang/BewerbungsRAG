@@ -1,0 +1,441 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 9 /Kids [5 0 R 7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R 19 0 R 21 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 2871 >>
+stream
+BT /F2 18 Tf 1 0 0 1 50 800 Tm (BewerbungsRAG: Kompakte Code-Dokumentation) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 761 Tm (Zweck des Projekts) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 726 Tm (BewerbungsRAG ist eine lokal bzw. on-premise betreibbare Webanwendung, mit der) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 710 Tm (Bewerbungsunterlagen hochgeladen, indexiert und anschliessend in einem) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 694 Tm (chatartigen Interface abgefragt werden koennen. Die Anwendung trennt zwei) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 678 Tm (Nutzungsarten:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 654 Tm (- owner: volle Administration, freier Multi-Model-Chat, Bildmodelle,) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 638 Tm (Dokumentverwaltung, Reindexing und Benutzerverwaltung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 622 Tm (- employer: eingeschraenkter Zugriff auf dokumentbasierte Antworten per RAG) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 598 Tm (Die Architektur ist bewusst kompakt gehalten: React im Frontend, Flask als) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 582 Tm (API, PostgreSQL als relationale Datenbank und pgvector fuer Embeddings.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 558 Tm (Gesamtarchitektur) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 523 Tm (Laufzeit-Bausteine) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 488 Tm (- Frontend: React/Vite unter frontend/) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 472 Tm (- Backend: Flask-App in app.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 456 Tm (- Fachlogik: Module unter src/) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 440 Tm (- Datenablage:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 424 Tm (- Uploads und Profildateien in data/) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 408 Tm (- relationale Daten in PostgreSQL) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 392 Tm (- Embeddings in PostgreSQL via pgvector) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 376 Tm (- Deployment:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 360 Tm (- Gunicorn als Python-App-Server) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 344 Tm (- Nginx als Reverse Proxy) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 328 Tm (- deploy.sh fuer Bootstrap und Updates) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 304 Tm (Hauptdatenfluss) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 269 Tm (1. Ein Owner laedt Dateien in data/ hoch.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 253 Tm (2. Die Ingestion liest diese Dateien ein, extrahiert Text und speichert:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 237 Tm (- Dokument-Metadaten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 221 Tm (- optionale strukturierte Tabellenzeilen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 205 Tm (- Text-Chunks im Embedding-Index) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 189 Tm (3. Eine Chat-Anfrage erzeugt entweder:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 173 Tm (- eine RAG-Antwort auf Basis der Wissensbasis oder) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 157 Tm (- einen direkten Mammouth-Chat ohne Retrieval) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 141 Tm (4. Sessions und Nachrichten werden in PostgreSQL gespeichert.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 117 Tm (Backend-Module) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 82 Tm (app.py) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 3439 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (Zentrale Flask-Einstiegsdatei. Sie konfiguriert die App, initialisiert die) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 784 Tm (Datenbank und stellt alle HTTP-Endpunkte bereit.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 760 Tm (Wichtige Funktionen und Routen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 736 Tm (- _profile_image_path\(\): sucht ein bevorzugtes Profilbild in data/) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 720 Tm (- _allowed_file\(\): prueft erlaubte Upload-Endungen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 704 Tm (- _current_user\(\): liest den eingeloggten User aus der Session) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 688 Tm (- _login_lockout_state\(\), _record_failed_login\(\), _clear_failed_logins\(\):) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 672 Tm (einfacher In-Memory-Schutz gegen Brute-Force-Logins) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 656 Tm (- login_required\(\) und owner_required\(\): Zugriffsschutz fuer Routen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 640 Tm (- /api/health: Grundstatus und Basiskonfiguration) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 624 Tm (- /api/auth/*: Login, Logout, aktuelle Sitzung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 608 Tm (- /api/sessions*: Chat-Sitzungen anlegen, laden, loeschen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 592 Tm (- /api/chat: zentrale Chat-Anfrage) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 576 Tm (- /api/admin/*: Dokumentverwaltung, Reindexing, Reset und User-Verwaltung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 560 Tm (- frontend\(\): liefert das gebaute React-Frontend und faengt SPA-Routen ab) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 536 Tm (Konzeptuell wichtig:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 512 Tm (- app.py delegiert Fachlogik fast immer an src/ und bleibt damit vor allem) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 496 Tm (ein API- und Orchestrierungs-Layer.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 480 Tm (- Upload und Indexierung sind getrennt. Das ist sinnvoll, weil mehrere Dateien) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 464 Tm (gesammelt hochgeladen und anschliessend in einem Lauf indexiert werden) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 448 Tm (koennen.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 424 Tm (src/config.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 389 Tm (Kapselt das Laden aller Umgebungsvariablen und stellt Fabrikfunktionen fuer LLM) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 373 Tm (und Embeddings bereit.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 349 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 325 Tm (- _get_bool\(\), _get_list\(\), _get_str\(\): einfache Parser fuer ENV-Werte) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 309 Tm (- _get_secret\(\): unterstuetzt sowohl direkte ENV-Werte als auch *_FILE) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 293 Tm (- get_settings\(\): liefert eine gecachte Settings-Instanz) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 277 Tm (- get_llm\(\): erzeugt das Chat-Modell) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 261 Tm (- get_embeddings\(\): erzeugt das Embedding-Modell) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 237 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 213 Tm (- Konfiguration wird nur einmal geladen und gecacht.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 197 Tm (- Chat- und Embedding-Endpunkte koennen getrennt konfiguriert werden.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 181 Tm (- Secrets koennen aus Dateien gelesen werden, was fuer produktive Deployments) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 165 Tm (sauberer ist als Klartext in .env.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 141 Tm (src/database.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 106 Tm (Definiert SQLAlchemy-Modelle und gemeinsame DB-Helfer.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 82 Tm (Wichtige Modelle:) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 3341 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (- DocumentMetadata: Metadaten zu Dateien in der Wissensbasis) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 784 Tm (- DocumentRow: einzelne Datensaetze aus CSV/XLSX-Dateien) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 768 Tm (- ChatSession: Chat-Sitzung pro Benutzer) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 752 Tm (- ChatMessage: einzelne Nachrichten einer Sitzung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 736 Tm (- AppState: einfacher Key-Value-Speicher fuer Anwendungszustand) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 712 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 688 Tm (- init_db\(\): erzeugt Tabellen und stellt pgvector sicher) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 672 Tm (- session_scope\(\): transaktionaler Kontext fuer Schreiboperationen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 656 Tm (- get_state\(\) und set_state\(\): lesen/schreiben JSON-Zustand) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 640 Tm (- get_chat_history\(\): wandelt Nachrichten in LangChain-Messages um) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 624 Tm (- list_documents\(\): liefert Dokument-Metadaten fuer API und UI) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 600 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 576 Tm (- Das Projekt nutzt keine separate Migrationslogik; kleine Schemaanpassungen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 560 Tm (werden beim Start erledigt.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 544 Tm (- AppState ersetzt fuer kleine Deployments mehrere separate Hilfstabellen.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 520 Tm (src/ingestion.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 485 Tm (Kernmodul fuer den Aufbau der Wissensbasis.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 461 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 437 Tm (- run_batch_ingestion\(\): kompletter Indexlauf ueber data/) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 421 Tm (- ensure_index_ready\(\): indexiert bei Bedarf) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 405 Tm (- reset_embedding_index\(\): loescht nur den Embedding-Index) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 389 Tm (- reset_rag_state\(\): loescht Wissensbasis, strukturierte Daten und optional) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 373 Tm (die hochgeladenen Dateien) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 349 Tm (Wichtige interne Helfer:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 325 Tm (- _load_docx\(\): extrahiert Text aus DOCX) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 309 Tm (- _read_structured_file\(\): liest CSV/XLSX in DataFrames) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 293 Tm (- _render_pdf_pages\(\) und _extract_text_from_images\(\): OCR-Fallback fuer) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 277 Tm (bildbasierte PDFs und Bilder) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 261 Tm (- _upsert_meta\(\): aktualisiert Dokument-Metadaten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 237 Tm (Dateityp-Strategie:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 213 Tm (- pdf, txt, md, docx: unstrukturierte Dokumente) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 197 Tm (- csv, xlsx: doppelte Verarbeitung als strukturierte Zeilen und als) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 181 Tm (zusammengefasster Text fuer RAG) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 165 Tm (- png, jpg, jpeg, webp: OCR-basierte Textquellen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 141 Tm (Wichtiges Konzept:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 117 Tm (- Das Modul speichert strukturierte Daten getrennt von Vektor-Chunks. Dadurch) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 101 Tm (sind sowohl semantische Suche als auch exakte Feld-/Zeilen-Treffer moeglich.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 77 Tm (src/tools.py) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
+endobj
+12 0 obj
+<< /Length 3335 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (Stellt LangChain-Tools fuer Retrieval und strukturierte Abfragen bereit.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 776 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 752 Tm (- query_tabular_data\(\): fuehrt streng validierte Read-Only-SQL aus) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 736 Tm (- list_available_documents\(\): listet vorhandene Dokumente) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 720 Tm (- search_knowledge_base\(\): einfache Vektorsuche) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 704 Tm (- hybrid_search\(\): kombiniert Vektorsuche und Full-Text-Search) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 688 Tm (- get_file_contents\(\): liefert den aggregierten Text einer Datei) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 664 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 640 Tm (- SQL-Schutz: nur SELECT/WITH, keine Systemtabellen, keine Schreibzugriffe) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 624 Tm (- Hybridsuche:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 608 Tm (- Vektor-Retrieval fuer semantische Aehnlichkeit) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 592 Tm (- PostgreSQL Full-Text Search fuer exakte Worttreffer) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 576 Tm (- Reciprocal Rank Fusion fuer gemeinsame Rangliste) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 552 Tm (Das ist eines der wichtigsten Retrieval-Module des Projekts.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 528 Tm (src/agent.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 493 Tm (Erzeugt die eigentliche RAG-Antwort.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 469 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 445 Tm (- _is_documents_question\(\): erkennt Fragen nach vorhandenen Dokumenten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 429 Tm (- _structured_hits\(\): sucht gezielt in strukturierten Zeilen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 413 Tm (- _vector_hits\(\): liest semantische Treffer aus pgvector) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 397 Tm (- _hybrid_hits\(\): nutzt das Tool hybrid_search) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 381 Tm (- _prefer_cv_sources\(\): priorisiert fuer Faktenfragen Lebenslauf-nahe Quellen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 365 Tm (- answer_user_question\(\): baut Kontext, Prompt und Modellaufruf) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 341 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 317 Tm (- Das Modul trennt Retrieval und Antwortgenerierung klar.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 301 Tm (- Die Promptregeln sind streng: nur belegbare Inhalte aus den Dokumenten,) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 285 Tm (keine Spekulation, aber positive und professionelle Formulierung.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 269 Tm (- Fuer Fragen zu Skills, Ausbildung oder Qualifikationen werden Lebenslauf und) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 253 Tm (andere harte Quellen bevorzugt.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 229 Tm (src/chat.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 194 Tm (Verwaltet Sitzungen, Nachrichten und die Umschaltung zwischen RAG und direktem) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 178 Tm (Chat.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 154 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 130 Tm (- create_session\(\): erstellt eine neue Unterhaltung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 114 Tm (- list_sessions\(\), get_session\(\), delete_session\(\): Sitzungsverwaltung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 98 Tm (- get_messages\(\): liefert die Nachrichten einer Sitzung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 82 Tm (- ask_question\(\): zentrale Verarbeitungsfunktion fuer Chat-Anfragen) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
+endobj
+14 0 obj
+<< /Length 3060 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 776 Tm (- Jede Benutzeranfrage wird zuerst persistiert.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 760 Tm (- Danach entscheidet das System anhand des Modellmodus:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 744 Tm (- rag: Antwort ueber src.agent.answer_user_question\(\)) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 728 Tm (- andere Modi: direkter Mammouth-API-Aufruf) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 712 Tm (- Assistant-Nachrichten speichern zusaetzlich Metadaten wie Quellen, Modell oder) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 696 Tm (Bilder.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 672 Tm (src/auth.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 637 Tm (Enthaelt das einfache Benutzermodell des Systems.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 613 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 589 Tm (- load_users\(\): laedt Bootstrap-User und verwaltete User) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 573 Tm (- authenticate\(\): prueft Benutzername und Passwort) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 557 Tm (- get_user\(\): liefert den User fuer eine Session) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 541 Tm (- list_managed_users\(\): listet alle sichtbaren User) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 525 Tm (- create_managed_user\(\): legt neue User im App-Zustand an) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 501 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 477 Tm (- Es gibt bewusst nur die Rollen owner und employer.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 461 Tm (- Verwaltete User werden derzeit im JSON-Zustand von AppState gespeichert,) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 445 Tm (nicht in einer separaten User-Tabelle.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 421 Tm (src/mammouth.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 386 Tm (Kapselt die HTTP-Kommunikation mit Mammouth.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 362 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 338 Tm (- chat\(\): normaler Chat-/Bild-Request) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 322 Tm (- extract_text_from_images\(\): OCR ueber Vision-Modell) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 306 Tm (- list_public_models\(\): holt den oeffentlichen Modellkatalog) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 290 Tm (- _normalize_public_models\(\): vereinheitlicht unterschiedliche API-Formate) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 266 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 242 Tm (- Dasselbe API-Muster wird fuer Textchat, Bildantworten und OCR genutzt.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 226 Tm (- Der Modellkatalog wird kurzzeitig gecacht, damit die UI nicht bei jedem Laden) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 210 Tm (erneut auf denselben Endpunkt zugreift.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 186 Tm (src/model_catalog.py) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 151 Tm (Erzeugt die ausw‰hlbaren Modelle fuer die UI.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 127 Tm (Wichtige Funktionen:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 103 Tm (- _default_catalog\(\): Standardmodelle aus der lokalen Konfiguration) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 87 Tm (- _dynamic_catalog\(\): Modelle aus Mammouth) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 71 Tm (- _custom_catalog\(\): optionale Erweiterung aus JSON-Konfiguration) Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
+endobj
+16 0 obj
+<< /Length 2803 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (- get_model_catalog\(\): zusammengefuehrter Katalog) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 784 Tm (- list_models_for_user\(\): rollenspezifische Sicht) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 768 Tm (- resolve_model_for_user\(\): waehlt ein gueltiges Modell fuer eine Anfrage) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 744 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 720 Tm (- Owners erhalten einen dynamischen Multi-Model-Katalog.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 704 Tm (- Arbeitgeber werden bewusst auf das kuratierte RAG-Modell festgelegt.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 680 Tm (Frontend) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 645 Tm (frontend/src/App.jsx) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 610 Tm (Groesste UI-Datei und Hauptcontainer der Anwendung.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 586 Tm (Wichtige UI-Bausteine:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 562 Tm (- LoginView: Login-Maske) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 546 Tm (- SessionList: Liste vorhandener Gespraeche) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 530 Tm (- OwnerControls: Modell- und Moduswahl fuer den Owner) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 514 Tm (- OwnerUserPanel: User-Verwaltung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 498 Tm (- OwnerKnowledgePanel: Upload, Reindexing und Reset) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 482 Tm (- MessageItem: Darstellung einzelner Nachrichten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 466 Tm (- App: zentrale State- und Event-Orchestrierung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 442 Tm (Wichtige Zustandsbereiche:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 418 Tm (- Authentifizierung und Profil) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 402 Tm (- Sessions und Nachrichten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 386 Tm (- Dokumente und Indexstatus) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 370 Tm (- Modellkatalog und aktive Auswahl) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 354 Tm (- Lade- und Fehlermeldungen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 330 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 306 Tm (- Die UI trennt Owner- und Arbeitgeber-Ansicht deutlich.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 290 Tm (- loadWorkspace\(\) laedt mehrere API-Bereiche parallel.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 274 Tm (- handleSend\(\) verwendet optimistisches Rendering fuer schnelle Reaktion.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 250 Tm (frontend/src/api.js) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 215 Tm (Kleine API-Schicht fuer alle Browser-Requests.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 191 Tm (Wichtige Konzepte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 167 Tm (- ein gemeinsamer request\(\)-Wrapper) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 151 Tm (- automatische JSON-Verarbeitung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 135 Tm (- Session-Cookies werden immer mitgesendet) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 119 Tm (- HTTP-Fehler werden in JavaScript-Errors mit Statuscode umgesetzt) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 95 Tm (frontend/src/main.jsx und frontend/src/styles.css) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 18 0 R >>
+endobj
+18 0 obj
+<< /Length 2636 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (- main.jsx mountet React in den DOM.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 784 Tm (- styles.css enthaelt die gesamte visuelle Gestaltung inklusive responsivem) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 768 Tm (Layout, Owner-/Arbeitgeber-Varianten und Komponentenstilen.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 744 Tm (API-Ueberblick) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 709 Tm (Wichtige Endpunkte:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 685 Tm (- GET /api/health) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 669 Tm (- POST /api/auth/login) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 653 Tm (- POST /api/auth/logout) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 637 Tm (- GET /api/auth/me) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 621 Tm (- GET /api/sessions) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 605 Tm (- POST /api/sessions) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 589 Tm (- GET /api/sessions/<id>) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 573 Tm (- GET /api/sessions/<id>/messages) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 557 Tm (- DELETE /api/sessions/<id>) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 541 Tm (- POST /api/chat) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 525 Tm (- GET /api/models) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 509 Tm (- GET /api/documents) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 493 Tm (- POST /api/admin/reindex) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 477 Tm (- POST /api/admin/reset-embeddings) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 461 Tm (- POST /api/admin/reset-rag) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 445 Tm (- POST /api/admin/documents/upload) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 429 Tm (- GET /api/admin/users) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 413 Tm (- POST /api/admin/users) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 389 Tm (Wichtige technische Konzepte) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 354 Tm (1. RAG) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 319 Tm (RAG steht hier fuer "Retrieval-Augmented Generation". Das Modell antwortet) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 303 Tm (nicht nur frei, sondern bekommt zuvor passende Dokumentausschnitte aus der) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 287 Tm (Wissensbasis als Kontext.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 263 Tm (2. Hybrides Retrieval) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 228 Tm (Das Projekt kombiniert:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 204 Tm (- semantische Embedding-Suche) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 188 Tm (- klassische Full-Text-Suche) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 172 Tm (- strukturierte Suche ueber tabellarische Daten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 148 Tm (Dadurch steigen Trefferqualitaet und Robustheit bei sehr unterschiedlichen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 132 Tm (Fragetypen.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 108 Tm (3. OCR-Fallback) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 73 Tm (Falls ein PDF keinen echten Text enthaelt oder ein Bild hochgeladen wird, nutzt) Tj ET
+endstream
+endobj
+19 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 20 0 R >>
+endobj
+20 0 obj
+<< /Length 2575 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (die Anwendung OCR ueber das Vision-Modell. So koennen auch gescannte Unterlagen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 784 Tm (Teil der Wissensbasis werden.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 760 Tm (4. Rollenmodell) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 725 Tm (- owner: volle Kontrolle ueber System, Uploads, Modelle und User) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 709 Tm (- employer: lesender, kuratierter Zugriff auf dokumentgestuetzte Antworten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 685 Tm (Dieses Rollenmodell ist einfach, aber fuer den Einsatzzweck passend.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 661 Tm (5. Persistenzmodell) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 626 Tm (PostgreSQL speichert:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 602 Tm (- Chat-Sessions und Nachrichten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 586 Tm (- Dokument-Metadaten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 570 Tm (- strukturierte Tabellenzeilen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 554 Tm (- Anwendungszustand) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 538 Tm (- Embeddings via pgvector) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 514 Tm (Damit bleibt die gesamte Wissensbasis an einem Ort.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 490 Tm (Deployment und Betrieb) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 455 Tm (deploy.sh) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 420 Tm (Das Deployment-Skript automatisiert:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 396 Tm (- Systempakete und Node.js) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 380 Tm (- PostgreSQL und pgvector) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 364 Tm (- Virtualenv und Python-Abhaengigkeiten) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 348 Tm (- Passwort-Hashing fuer Bootstrap-Zugaenge) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 332 Tm (- Frontend-Build) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 316 Tm (- systemd-Service) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 300 Tm (- Nginx-Setup) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 284 Tm (- optionales Let's-Encrypt-Zertifikat) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 260 Tm (Besonders wichtig:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 236 Tm (- Die Anwendung ist fuer einen einfachen Serverbetrieb ohne komplexe externe) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 220 Tm (Orchestrierung ausgelegt.) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 204 Tm (- Secrets koennen sauber ueber .env und separate Secret-Dateien eingebunden) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 188 Tm (werden.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 164 Tm (deploy/systemd/flask_app.service) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 129 Tm (Definiert den Gunicorn-Dienst und aktiviert mehrere sinnvolle Hardening-Optionen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 113 Tm (wie NoNewPrivileges, PrivateTmp und ProtectKernelTunables.) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 89 Tm (deploy/nginx/*.conf) Tj ET
+endstream
+endobj
+21 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 22 0 R >>
+endobj
+22 0 obj
+<< /Length 2589 >>
+stream
+BT /F1 11 Tf 1 0 0 1 50 800 Tm (Die Nginx-Konfiguration trennt:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 776 Tm (- API- und Medien-Proxying zum Flask/Gunicorn-Backend) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 760 Tm (- statische Auslieferung des Frontends) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 744 Tm (- Sicherheitsheader) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 728 Tm (- HTTPS-Weiterleitung und TLS-Handling) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 704 Tm (Dateirollen im Projekt) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 669 Tm (- app.py: API-Einstiegspunkt) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 653 Tm (- src/config.py: Konfiguration und Model-Factories) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 637 Tm (- src/database.py: ORM und Persistenz) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 621 Tm (- src/ingestion.py: Aufbau und Reset der Wissensbasis) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 605 Tm (- src/tools.py: Retrieval- und SQL-Tools) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 589 Tm (- src/agent.py: RAG-Logik und Prompting) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 573 Tm (- src/chat.py: Chat- und Session-Orchestrierung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 557 Tm (- src/auth.py: Authentifizierung und Rollen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 541 Tm (- src/mammouth.py: externer API-Client) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 525 Tm (- src/model_catalog.py: Modellkatalog) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 509 Tm (- frontend/src/App.jsx: Haupt-UI) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 493 Tm (- frontend/src/api.js: Browser-API-Layer) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 477 Tm (- deploy.sh: Server-Deployment) Tj ET
+BT /F2 14 Tf 1 0 0 1 50 453 Tm (Zusammenfassung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 418 Tm (Der Code ist insgesamt klar in Schichten getrennt:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 394 Tm (- API und Routing) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 378 Tm (- Fachlogik) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 362 Tm (- Persistenz) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 346 Tm (- Retrieval und Antwortgenerierung) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 330 Tm (- Frontend) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 314 Tm (- Deployment) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 290 Tm (Die wichtigsten technischen Ideen sind:) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 266 Tm (- dokumentgestuetzter Chat per RAG) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 250 Tm (- Kombination aus semantischer und klassischer Suche) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 234 Tm (- OCR fuer gescannte Unterlagen) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 218 Tm (- klare Trennung zwischen Owner- und Arbeitgeber-Modus) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 194 Tm (Fuer die weitere Wartung sind besonders src/ingestion.py, src/tools.py,) Tj ET
+BT /F1 11 Tf 1 0 0 1 50 178 Tm (src/agent.py, src/chat.py und frontend/src/App.jsx die zentralen Dateien.) Tj ET
+endstream
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000175 00000 n 
+0000000245 00000 n 
+0000000320 00000 n 
+0000000456 00000 n 
+0000003379 00000 n 
+0000003515 00000 n 
+0000007006 00000 n 
+0000007143 00000 n 
+0000010537 00000 n 
+0000010675 00000 n 
+0000014063 00000 n 
+0000014201 00000 n 
+0000017314 00000 n 
+0000017452 00000 n 
+0000020308 00000 n 
+0000020446 00000 n 
+0000023135 00000 n 
+0000023273 00000 n 
+0000025901 00000 n 
+0000026039 00000 n 
+trailer
+<< /Size 23 /Root 1 0 R >>
+startxref
+28681
+%%EOF

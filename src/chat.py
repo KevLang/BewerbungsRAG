@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+"""Chat/session orchestration for both owner and employer views."""
+
 import json
 from datetime import datetime, timezone
 from collections import Counter
@@ -105,6 +107,8 @@ def delete_session(username: str, session_id: str) -> dict:
 
 
 def _direct_chat_messages(session_id: str) -> list[dict[str, str]]:
+    # Direct chat/image requests are replayed in the provider's message format,
+    # unlike RAG mode which rebuilds context from sources plus stored history.
     with SessionLocal() as db:
         rows = (
             db.query(ChatMessage)
@@ -161,6 +165,7 @@ def _format_bucket(bucket: str, count: int) -> str:
 
 
 def _summarize_sources_for_employer(sources: list[dict]) -> str:
+    # Employers see a short provenance summary instead of raw source cards.
     if not sources:
         return "Zu dieser Antwort lagen keine belastbaren Quellen aus der Wissensbasis vor."
 
@@ -219,6 +224,8 @@ def ask_question(
         )
 
     if model_spec.mode == "rag":
+        # RAG mode rebuilds context from persisted chat history plus indexed
+        # sources so answers stay anchored to the uploaded material.
         chat_history = get_chat_history(session_id)
         rag_result = answer_user_question(trimmed_question, chat_history, model_name=model_spec.id)
         answer = rag_result["answer"]
@@ -231,6 +238,7 @@ def ask_question(
             "images": [],
         }
     else:
+        # Non-RAG modes proxy the conversation directly to Mammouth.
         messages = _direct_chat_messages(session_id)
         client = MammouthClient()
         response = client.chat(messages, model=model_spec.id)

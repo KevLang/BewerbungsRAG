@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+"""Model catalog resolution for owner and employer access."""
+
 import json
 from dataclasses import asdict, dataclass
 
@@ -113,6 +115,7 @@ def _dynamic_catalog() -> list[ModelSpec]:
     try:
         items = MammouthClient().list_public_models()
     except Exception:
+        # Fallback gracefully when the remote catalog is unavailable.
         return []
 
     specs: list[ModelSpec] = []
@@ -166,6 +169,7 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
     catalog = get_model_catalog()
 
     if role == "employer":
+        # Employer access is intentionally fixed to the curated RAG experience.
         return ModelSpec(
             id=settings.rag_chat_model,
             label=f"{settings.rag_chat_model} (RAG)",

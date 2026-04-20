@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+"""Thin Mammouth API client for chat, OCR and model discovery."""
+
 import json
 from time import time
 from typing import Any
@@ -20,6 +22,8 @@ def _extract_images(message: dict[str, Any]) -> list[str]:
 
 
 class MammouthClient:
+    # Cache the public model list briefly to avoid repeated catalog requests on
+    # every page load.
     _models_cache: dict[str, Any] = {"expires_at": 0.0, "data": []}
 
     def __init__(self) -> None:
@@ -112,6 +116,9 @@ class MammouthClient:
                     {
                         "role": "user",
                         "content": [
+                            # OCR is done through the same chat-completions
+                            # interface by mixing one text instruction with one
+                            # or more image_url parts.
                             {
                                 "type": "text",
                                 "text": (

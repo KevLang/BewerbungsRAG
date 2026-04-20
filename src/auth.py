@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+"""Authentication helpers and managed user persistence."""
+
 import json
 from dataclasses import dataclass
 
@@ -30,6 +32,7 @@ def load_users() -> dict[str, AuthUser]:
     settings = get_settings()
 
     if settings.auth_users_json:
+        # Optional fully declarative user bootstrap via environment variable.
         parsed = json.loads(settings.auth_users_json)
         users: dict[str, AuthUser] = {}
         for item in parsed:
@@ -65,6 +68,8 @@ def load_users() -> dict[str, AuthUser]:
 
     managed_state = get_state("managed_auth_users") or {"users": []}
     for item in managed_state.get("users", []):
+        # Managed users are persisted in app_state so small deployments do not
+        # need a dedicated user-management table yet.
         username = str(item.get("username") or "").strip()
         password_hash = str(item.get("password_hash") or "").strip()
         if not username or not password_hash:

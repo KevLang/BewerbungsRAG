@@ -1,3 +1,5 @@
+"""Central application configuration and model factory helpers."""
+
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -30,6 +32,8 @@ def _get_str(name: str, default: str = "") -> str:
 
 
 def _get_secret(name: str, default: str = "") -> str:
+    # Support both plain env vars and *_FILE mounts so deployment can source
+    # secrets from Docker/systemd/Kubernetes style secret files.
     direct = os.getenv(name)
     if direct is not None and direct.strip():
         return direct.strip()
@@ -105,6 +109,8 @@ class Settings:
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    # Cache the resolved settings so every request sees a consistent snapshot
+    # and repeated env parsing stays cheap.
     project_root = Path(__file__).resolve().parent.parent
     data_dir = Path(os.getenv("DATA_DIR", project_root / "data")).resolve()
     frontend_dist = Path(os.getenv("FRONTEND_DIST", project_root / "frontend" / "dist")).resolve()
@@ -180,6 +186,7 @@ def _is_openai_base_url(base_url: str | None) -> bool:
 def get_llm(model_name: str | None = None) -> ChatOpenAI:
     settings = get_settings()
     return ChatOpenAI(
+        # The app talks to a Mammouth-compatible OpenAI endpoint for chat.
         base_url=settings.mammouth_api_base,
         api_key=settings.mammouth_api_key,
         model=model_name or settings.mammouth_model,
@@ -196,6 +203,8 @@ def get_embeddings() -> OpenAIEmbeddings:
 
     is_openai_endpoint = _is_openai_base_url(settings.embedding_api_base)
     return OpenAIEmbeddings(
+        # Some compatibility flags only make sense against OpenAI-compatible
+        # token counting behaviour.
         base_url=settings.embedding_api_base,
         api_key=settings.embedding_api_key,
         model=settings.embedding_model,
