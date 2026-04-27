@@ -21,8 +21,14 @@ from src.auth import AuthUser, authenticate, create_managed_user, get_user, list
 from src.chat import ask_question, create_session, delete_session, get_messages, get_session, list_sessions
 from src.config import get_settings
 from src.database import get_state, init_db, list_documents
+from src.heizlast import analyze_plan, attach_rag_context, create_project as create_heatload_project
+from src.heizlast import delete_project as delete_heatload_project
+from src.heizlast import get_project as get_heatload_project
+from src.heizlast import list_projects as list_heatload_projects
+from src.heizlast import update_project as update_heatload_project
 from src.ingestion import ensure_index_ready, reset_embedding_index, reset_rag_state, run_batch_ingestion
 from src.model_catalog import list_models_for_user, resolve_model_for_user
+from src.roles import EMPLOYER_ROLE, HEATLOAD_ROLE, OWNER_ROLE
 
 settings = get_settings()
 # Track failed logins in memory to slow down brute-force attempts without
@@ -150,8 +156,21 @@ def owner_required(handler):
         user = _current_user()
         if not user:
             return jsonify({"error": "Authentication required."}), 401
-        if user.role != "owner":
+        if user.role != OWNER_ROLE:
             return jsonify({"error": "Owner access required."}), 403
+        return handler(user, *args, **kwargs)
+
+    return wrapped
+
+
+def heizlast_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        user = _current_user()
+        if not user:
+            return jsonify({"error": "Authentication required."}), 401
+        if user.role not in {OWNER_ROLE, HEATLOAD_ROLE}:
+            return jsonify({"error": "Heizlast access required."}), 403
         return handler(user, *args, **kwargs)
 
     return wrapped
@@ -238,9 +257,17 @@ def auth_me():
             "profile_tagline": settings.profile_tagline,
             "profile_image_url": "/media/profile-image" if _profile_image_path() else None,
             "models": list_models_for_user(user),
-            "managed_users": list_managed_users() if user.role == "owner" else [],
-            "default_mode": "rag" if user.role == "employer" else settings.owner_default_mode,
-            "default_model": settings.rag_chat_model if user.role == "employer" else settings.owner_default_model,
+            "managed_users": list_managed_users() if user.role == OWNER_ROLE else [],
+            "default_mode": (
+                "heizlast"
+                if user.role == HEATLOAD_ROLE
+                else ("rag" if user.role == EMPLOYER_ROLE else settings.owner_default_mode)
+            ),
+            "default_model": (
+                ""
+                if user.role == HEATLOAD_ROLE
+                else (settings.rag_chat_model if user.role == EMPLOYER_ROLE else settings.owner_default_model)
+            ),
         }
     )
 
@@ -257,7 +284,7 @@ def profile_image(user):
 @app.get("/api/documents")
 @login_required
 def documents(user):
-    if user.role != "owner":
+    if user.role != OWNER_ROLE:
         return jsonify({"error": "Owner access required."}), 403
     return jsonify(
         {
@@ -454,6 +481,74 @@ def admin_create_user(user):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"user": created, "users": list_managed_users()}), 201
+
+
+@app.get("/api/heizlast/projects")
+@heizlast_required
+def heizlast_projects(user):
+    return jsonify({"projects": list_heatload_projects(user.username)})
+
+
+@app.post("/api/heizlast/projects")
+@heizlast_required
+def heizlast_create_project(user):
+    payload = request.get_json(silent=True) or {}
+    title = payload.get("title") or "Neue Heizlastberechnung"
+    return jsonify({"project": create_heatload_project(user.username, title)}), 201
+
+
+@app.get("/api/heizlast/projects/<project_id>")
+@heizlast_required
+def heizlast_project_details(user, project_id: str):
+    try:
+        return jsonify({"project": get_heatload_project(user.username, project_id)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@app.put("/api/heizlast/projects/<project_id>")
+@heizlast_required
+def heizlast_update_project_details(user, project_id: str):
+    payload = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"project": update_heatload_project(user.username, project_id, payload)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@app.delete("/api/heizlast/projects/<project_id>")
+@heizlast_required
+def heizlast_delete_project(user, project_id: str):
+    try:
+        return jsonify(delete_heatload_project(user.username, project_id))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@app.post("/api/heizlast/projects/<project_id>/analyze-plan")
+@heizlast_required
+def heizlast_analyze_plan(user, project_id: str):
+    uploads = request.files.getlist("files")
+    if not uploads:
+        return jsonify({"error": "No files uploaded."}), 400
+    try:
+        return jsonify({"project": analyze_plan(user.username, project_id, uploads)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.post("/api/heizlast/projects/<project_id>/rag-context")
+@heizlast_required
+def heizlast_rag_context(user, project_id: str):
+    payload = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"project": attach_rag_context(user.username, project_id, payload.get("query") or "")})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
 
 
 @app.route("/", defaults={"path": ""})

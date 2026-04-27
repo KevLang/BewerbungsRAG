@@ -9,6 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.config import get_settings
 from src.database import get_state, set_state
+from src.roles import EMPLOYER_ROLE, HEATLOAD_ROLE, OWNER_ROLE, VALID_ROLES, normalize_role
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ def load_users() -> dict[str, AuthUser]:
                 username=username,
                 display_name=item.get("display_name", username).strip(),
                 password_hash=_hash_password(item.get("password"), item.get("password_hash")),
-                role=item.get("role", "owner").strip().lower(),
+                role=normalize_role(item.get("role"), default=OWNER_ROLE),
                 managed=False,
             )
         if users:
@@ -52,7 +53,7 @@ def load_users() -> dict[str, AuthUser]:
             username=settings.auth_username,
             display_name=settings.auth_username,
             password_hash=_hash_password(settings.auth_password, settings.auth_password_hash),
-            role="owner",
+            role=OWNER_ROLE,
             managed=False,
         )
     }
@@ -62,7 +63,16 @@ def load_users() -> dict[str, AuthUser]:
             username=settings.employer_username,
             display_name=settings.employer_username,
             password_hash=_hash_password(settings.employer_password, settings.employer_password_hash),
-            role="employer",
+            role=EMPLOYER_ROLE,
+            managed=False,
+        )
+
+    if settings.heatload_username:
+        users[settings.heatload_username] = AuthUser(
+            username=settings.heatload_username,
+            display_name=settings.heatload_username,
+            password_hash=_hash_password(settings.heatload_password, settings.heatload_password_hash),
+            role=HEATLOAD_ROLE,
             managed=False,
         )
 
@@ -78,7 +88,7 @@ def load_users() -> dict[str, AuthUser]:
             username=username,
             display_name=str(item.get("display_name") or username).strip(),
             password_hash=password_hash,
-            role=str(item.get("role") or "employer").strip().lower(),
+            role=normalize_role(item.get("role"), default=EMPLOYER_ROLE),
             managed=True,
         )
 
@@ -120,15 +130,15 @@ def list_managed_users() -> list[dict]:
 
 def create_managed_user(username: str, password: str, role: str = "employer", display_name: str | None = None) -> dict:
     normalized_username = username.strip()
-    normalized_role = role.strip().lower()
+    normalized_role = normalize_role(role, default=EMPLOYER_ROLE)
     normalized_display_name = (display_name or normalized_username).strip()
 
     if not normalized_username:
         raise ValueError("Benutzername darf nicht leer sein.")
     if len(password or "") < 8:
         raise ValueError("Passwort muss mindestens 8 Zeichen lang sein.")
-    if normalized_role not in {"owner", "employer"}:
-        raise ValueError("Rolle muss owner oder employer sein.")
+    if normalized_role not in VALID_ROLES:
+        raise ValueError("Rolle muss owner, employer oder heizlast sein.")
 
     users = load_users()
     if normalized_username in users:

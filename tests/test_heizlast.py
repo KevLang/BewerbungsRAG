@@ -1,0 +1,129 @@
+import unittest
+
+from PIL import Image
+
+from src.heizlast import MAX_VISION_IMAGE_BYTES, calculate_project
+from src.heizlast import _merge_room_candidates, _pil_to_vision_image, _to_float, _vision_batches
+
+
+class HeatLoadCalculationTest(unittest.TestCase):
+    def test_to_float_keeps_dot_and_comma_decimals(self):
+        self.assertEqual(_to_float("37.47"), 37.47)
+        self.assertEqual(_to_float("37,47"), 37.47)
+        self.assertEqual(_to_float("1.234,50"), 1234.5)
+
+    def test_transmission_loss_for_outside_wall(self):
+        project = {
+            "building": {
+                "outside_temperature_c": -10,
+                "thermal_bridge_u": 0.1,
+                "ventilation_enabled": False,
+            },
+            "rooms": [
+                {
+                    "id": "room-1",
+                    "name": "Wohnen",
+                    "area_m2": 20,
+                    "volume_m3": 50,
+                    "indoor_temperature_c": 20,
+                    "components": [
+                        {
+                            "id": "wall-1",
+                            "type": "AW",
+                            "area_m2": 10,
+                            "boundary": "outside",
+                            "u_value": 0.24,
+                            "thermal_bridge_u": 0.1,
+                        }
+                    ],
+                }
+            ],
+        }
+
+        result = calculate_project(project)
+
+        self.assertEqual(result["summary"]["transmission_w"], 102)
+        self.assertEqual(result["summary"]["norm_heat_load_w"], 102)
+        self.assertEqual(result["rooms"][0]["specific_w_m2"], 5.1)
+
+    def test_ventilation_can_be_enabled(self):
+        project = {
+            "building": {
+                "outside_temperature_c": 0,
+                "ventilation_enabled": True,
+                "n50_h": 6,
+                "shielding_coefficient": 0.02,
+                "height_correction": 1.0,
+            },
+            "rooms": [
+                {
+                    "id": "room-1",
+                    "name": "Bad",
+                    "area_m2": 10,
+                    "volume_m3": 25,
+                    "indoor_temperature_c": 20,
+                    "min_air_change_h": 0.5,
+                    "components": [],
+                }
+            ],
+        }
+
+        result = calculate_project(project)
+
+        self.assertEqual(result["summary"]["transmission_w"], 0)
+        self.assertGreater(result["summary"]["ventilation_w"], 0)
+        self.assertEqual(result["rooms"][0]["ventilation"]["thermal_flow_m3h"], 12.5)
+
+    def test_plan_images_are_compressed_for_vision_requests(self):
+        image = Image.effect_noise((3000, 1800), 100).convert("RGB")
+
+        result = _pil_to_vision_image(image, "Testplan")
+
+        self.assertTrue(result.data_url.startswith("data:image/jpeg;base64,"))
+        self.assertLessEqual(result.byte_size, MAX_VISION_IMAGE_BYTES)
+        self.assertLessEqual(max(result.width_px, result.height_px), 4200)
+
+    def test_vision_batches_keep_requests_small(self):
+        image = Image.effect_noise((2400, 1400), 80).convert("RGB")
+        prepared = [_pil_to_vision_image(image, f"Seite {index}") for index in range(3)]
+
+        batches = _vision_batches(prepared)
+
+        self.assertGreaterEqual(len(batches), 1)
+        self.assertEqual(sum(len(batch) for batch in batches), 3)
+
+    def test_pdf_room_candidates_replace_floor_placeholders_and_exclude_garage(self):
+        project = {
+            "building": {"outside_temperature_c": -10, "thermal_bridge_u": 0.1},
+            "rooms": [],
+        }
+        extracted = [
+            {
+                "rooms": [
+                    {"floor": "Erdgeschoss", "name": "Raum", "area_m2": 0},
+                    {"floor": "Erdgeschoss", "name": "Garage", "area_m2": 40},
+                ]
+            }
+        ]
+        candidates = [
+            {
+                "floor": "Erdgeschoss",
+                "name": "Essen/Wohnen",
+                "room_type": "Wohnen",
+                "area_m2": 37.47,
+                "height_m": 2.5,
+                "volume_m3": 93.68,
+                "components": [],
+            }
+        ]
+
+        merged, notes = _merge_room_candidates(project, extracted, candidates)
+
+        self.assertEqual(len(merged["rooms"]), 1)
+        self.assertEqual(merged["rooms"][0]["name"], "Essen/Wohnen")
+        self.assertGreater(len(merged["rooms"][0]["components"]), 0)
+        self.assertTrue(any("PDF-Textlayer" in note for note in notes))
+
+
+if __name__ == "__main__":
+    unittest.main()

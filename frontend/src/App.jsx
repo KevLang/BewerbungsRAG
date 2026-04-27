@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { HeatLoadWorkspace } from "./HeatLoadWorkspace";
 
 // Shared formatting helpers keep the JSX below focused on state transitions
 // instead of repeated presentation logic.
@@ -49,6 +50,10 @@ function formatAccessLabel(value, role) {
 
   if (normalized === "owner" || (!trimmed && role === "owner")) {
     return "Owner";
+  }
+
+  if (normalized === "heizlast" || normalized === "heizlastberechnung" || (!trimmed && role === "heizlast")) {
+    return "Heizlastberechnung";
   }
 
   return trimmed || (role === "owner" ? "Owner" : "Arbeitgeber");
@@ -248,6 +253,7 @@ function OwnerUserPanel({ users, onCreate, loading, className = "" }) {
           Rolle
           <select value={role} onChange={(event) => setRole(event.target.value)}>
             <option value="employer">Arbeitgeber</option>
+            <option value="heizlast">Heizlastberechnung</option>
             <option value="owner">Owner</option>
           </select>
         </label>
@@ -475,6 +481,7 @@ function App() {
   const composerRef = useRef(null);
 
   const isOwner = user?.role === "owner";
+  const isHeatLoad = user?.role === "heizlast";
   const employerProfileImageUrl = !isOwner ? profile.profile_image_url || "/profile-image.png" : null;
 
   const ownerModelOptions = useMemo(() => models.filter((model) => model.owner_access !== false), [models]);
@@ -651,7 +658,9 @@ function App() {
             me.models || [],
             me.user.role,
           );
-          await loadWorkspace(null, me.user.role);
+          if (me.user.role !== "heizlast") {
+            await loadWorkspace(null, me.user.role);
+          }
         }
       } catch (bootstrapError) {
         handleRequestError(bootstrapError);
@@ -685,9 +694,15 @@ function App() {
         me.models || [],
         payload.user.role,
       );
-      await loadWorkspace(null, payload.user.role);
+      if (payload.user.role !== "heizlast") {
+        await loadWorkspace(null, payload.user.role);
+      }
     } catch (loginError) {
-      handleRequestError(loginError);
+      if (loginError?.status === 401) {
+        setError(loginError.message || "Benutzername oder Passwort ist falsch.");
+      } else {
+        handleRequestError(loginError);
+      }
     } finally {
       setAuthLoading(false);
       setBooting(false);
@@ -963,6 +978,10 @@ function App() {
 
   if (!user) {
     return <LoginView onLogin={handleLogin} loading={authLoading} error={error} />;
+  }
+
+  if (isHeatLoad) {
+    return <HeatLoadWorkspace user={user} profile={profile} onLogout={handleLogout} />;
   }
 
   return (

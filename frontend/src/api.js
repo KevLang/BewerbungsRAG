@@ -88,4 +88,33 @@ export const api = {
         selected_model: selectedModel,
       }),
     }),
+  heatLoadProjects: () => request("/api/heizlast/projects"),
+  createHeatLoadProject: (title) =>
+    request("/api/heizlast/projects", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    }),
+  heatLoadProject: (projectId) => request(`/api/heizlast/projects/${projectId}`),
+  updateHeatLoadProject: (projectId, project) =>
+    request(`/api/heizlast/projects/${projectId}`, {
+      method: "PUT",
+      body: JSON.stringify({ project }),
+    }),
+  deleteHeatLoadProject: (projectId) =>
+    request(`/api/heizlast/projects/${projectId}`, {
+      method: "DELETE",
+    }),
+  analyzeHeatLoadPlan: (projectId, files) => {
+    const formData = new FormData();
+    files.forEach((file) => formData.append("files", file));
+    return request(`/api/heizlast/projects/${projectId}/analyze-plan`, {
+      method: "POST",
+      body: formData,
+    });
+  },
+  heatLoadRagContext: (projectId, query) =>
+    request(`/api/heizlast/projects/${projectId}/rag-context`, {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    }),
 };

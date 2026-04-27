@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from src.auth import AuthUser
 from src.config import get_settings
 from src.mammouth import MammouthClient
+from src.roles import EMPLOYER_ROLE, HEATLOAD_ROLE, OWNER_ROLE
 
 
 @dataclass(frozen=True)
@@ -155,9 +156,12 @@ def get_model_catalog() -> list[ModelSpec]:
 
 def list_models_for_user(user: AuthUser) -> list[dict]:
     role = user.role.lower()
+    if role == HEATLOAD_ROLE:
+        return []
+
     result = []
     for spec in get_model_catalog():
-        allowed = spec.owner_access if role == "owner" else spec.employer_access
+        allowed = spec.owner_access if role == OWNER_ROLE else spec.employer_access
         if allowed:
             result.append(asdict(spec))
     return result
@@ -168,8 +172,8 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
     role = user.role.lower()
     catalog = get_model_catalog()
 
-    if role == "employer":
-        # Employer access is intentionally fixed to the curated RAG experience.
+    if role in {EMPLOYER_ROLE, HEATLOAD_ROLE}:
+        # Restricted roles are intentionally fixed to the curated RAG model.
         return ModelSpec(
             id=settings.rag_chat_model,
             label=f"{settings.rag_chat_model} (RAG)",

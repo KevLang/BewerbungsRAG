@@ -89,6 +89,9 @@ class Settings:
     employer_username: str | None
     employer_password: str | None
     employer_password_hash: str | None
+    heatload_username: str | None
+    heatload_password: str | None
+    heatload_password_hash: str | None
     auth_users_json: str | None
     profile_name: str
     profile_tagline: str
@@ -151,6 +154,9 @@ def get_settings() -> Settings:
         employer_username=_get_str("EMPLOYER_USERNAME", "") or None,
         employer_password=_get_str("EMPLOYER_PASSWORD", "") or None,
         employer_password_hash=_get_str("EMPLOYER_PASSWORD_HASH", "") or None,
+        heatload_username=_get_str("HEATLOAD_USERNAME", "") or None,
+        heatload_password=_get_str("HEATLOAD_PASSWORD", "") or None,
+        heatload_password_hash=_get_str("HEATLOAD_PASSWORD_HASH", "") or None,
         auth_users_json=_get_str("AUTH_USERS_JSON", "") or None,
         profile_name=_get_profile_name(),
         profile_tagline=_get_profile_tagline(),

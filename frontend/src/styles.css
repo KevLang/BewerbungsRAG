@@ -1084,3 +1084,431 @@ button:disabled {
     padding-right: 50px;
   }
 }
+
+.heat-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  background:
+    linear-gradient(180deg, rgba(248, 250, 252, 0.9), rgba(230, 238, 247, 0.86)),
+    repeating-linear-gradient(90deg, rgba(24, 35, 52, 0.035) 0 1px, transparent 1px 72px);
+}
+
+.heat-sidebar {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-height: 100vh;
+  padding: 20px;
+  border-right: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.heat-brand {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.heat-brand h1,
+.heat-toolbar h2,
+.heat-section h2,
+.heat-room h3 {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.heat-project-list {
+  display: grid;
+  gap: 8px;
+}
+
+.heat-project-list button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  color: var(--text);
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.heat-project-list button.active {
+  border-color: #0f766e;
+  background: #ecfdf5;
+}
+
+.heat-project-list span {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.heat-main {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  padding: 22px;
+}
+
+.heat-toolbar,
+.heat-section,
+.heat-room {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 8px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.06);
+}
+
+.heat-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px;
+}
+
+.heat-toolbar-actions,
+.heat-section-header,
+.heat-actions,
+.heat-rag-row,
+.heat-room-header,
+.heat-result-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.heat-toolbar-actions {
+  justify-content: flex-end;
+}
+
+.heat-file-button {
+  position: relative;
+  overflow: hidden;
+}
+
+.heat-file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.heat-section {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+}
+
+.heat-section-header {
+  justify-content: space-between;
+}
+
+.heat-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.heat-form-grid.compact {
+  grid-template-columns: repeat(5, minmax(130px, 1fr));
+}
+
+.heat-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.heat-field.full {
+  grid-column: 1 / -1;
+}
+
+.heat-field span,
+.heat-toggle span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.heat-number-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.heat-number-field small {
+  min-width: 42px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.heat-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.heat-toggle input {
+  width: auto;
+}
+
+.heat-room-list,
+.heat-component-list {
+  display: grid;
+  gap: 14px;
+}
+
+.heat-room {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  box-shadow: none;
+}
+
+.heat-room-header {
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.heat-room-header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.heat-result-strip {
+  padding: 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+.heat-result-strip span {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.heat-component-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(92px, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfdff;
+}
+
+.heat-row-delete {
+  min-height: 45px;
+}
+
+.heat-add-button {
+  justify-self: start;
+}
+
+.heat-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.heat-summary-grid div {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.heat-summary-grid span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.heat-summary-grid strong {
+  font-size: 1.35rem;
+}
+
+.heat-note-list {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #f0d58c;
+  border-radius: 8px;
+  background: #fff8e1;
+}
+
+.heat-note-list p {
+  margin: 0;
+  color: #60430f;
+  font-size: 0.9rem;
+}
+
+.heat-report-table {
+  display: grid;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.heat-report-head,
+.heat-report-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(100px, 1fr));
+  gap: 8px;
+  min-width: 720px;
+  padding: 10px 12px;
+}
+
+.heat-report-head {
+  color: var(--muted);
+  font-weight: 800;
+  background: #eef2f7;
+}
+
+.heat-report-row {
+  border-top: 1px solid var(--line);
+}
+
+.heat-calculation-steps,
+.heat-step-list {
+  display: grid;
+  gap: 8px;
+}
+
+.heat-calc-room {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfdff;
+}
+
+.heat-calc-room h3,
+.heat-calc-room p {
+  margin: 0;
+}
+
+.heat-calc-room p {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.heat-step {
+  display: grid;
+  gap: 5px;
+}
+
+.heat-step strong {
+  font-size: 0.86rem;
+}
+
+.heat-step.total {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.heat-step code,
+.heat-context-preview {
+  display: block;
+  white-space: pre-wrap;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.heat-rag-row {
+  align-items: end;
+}
+
+.heat-rag-row .heat-field {
+  flex: 1 1 320px;
+}
+
+@media (max-width: 1100px) {
+  .heat-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .heat-sidebar {
+    min-height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .heat-form-grid,
+  .heat-form-grid.compact,
+  .heat-summary-grid {
+    grid-template-columns: repeat(2, minmax(140px, 1fr));
+  }
+
+  .heat-component-row {
+    grid-template-columns: repeat(3, minmax(120px, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .heat-main,
+  .heat-sidebar {
+    padding: 14px;
+  }
+
+  .heat-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .heat-toolbar-actions {
+    justify-content: stretch;
+  }
+
+  .heat-toolbar-actions > * {
+    flex: 1 1 100%;
+  }
+
+  .heat-form-grid,
+  .heat-form-grid.compact,
+  .heat-summary-grid,
+  .heat-component-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .heat-sidebar,
+  .heat-toolbar,
+  .heat-section:not(.heat-print-area),
+  .chat-error,
+  .error-text {
+    display: none !important;
+  }
+
+  .heat-shell,
+  .heat-main {
+    display: block;
+    padding: 0;
+  }
+
+  .heat-section {
+    border: 0;
+    box-shadow: none;
+  }
+}

@@ -148,6 +148,39 @@ class MammouthClient:
             )
         return text_content
 
+    def complete_with_images(
+        self,
+        prompt: str,
+        image_urls: list[str],
+        model: str | None = None,
+        max_tokens: int = 4000,
+    ) -> str:
+        if not image_urls:
+            return ""
+
+        payload = self._post_chat_completion(
+            {
+                "model": model or self.settings.mammouth_vision_model,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            *({"type": "image_url", "image_url": {"url": image_url}} for image_url in image_urls),
+                        ],
+                    }
+                ],
+                "temperature": 0,
+                "max_tokens": max_tokens,
+            }
+        )
+
+        try:
+            message = payload["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(f"Unexpected Mammouth vision response: {payload}") from exc
+        return self._extract_text_content(message)
+
     def list_public_models(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         now = time()
         if not force_refresh and self._models_cache["expires_at"] > now:
