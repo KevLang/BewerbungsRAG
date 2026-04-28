@@ -7,6 +7,7 @@ from time import time
 from typing import Any
 
 import requests
+from requests import RequestException
 
 from src.config import get_settings
 
@@ -39,15 +40,18 @@ class MammouthClient:
         if not self.settings.mammouth_api_key:
             raise RuntimeError("MAMMOUTH_API_KEY is not configured.")
 
-        response = requests.post(
-            self._endpoint(),
-            headers={
-                "Authorization": f"Bearer {self.settings.mammouth_api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=self.settings.mammouth_timeout_seconds,
-        )
+        try:
+            response = requests.post(
+                self._endpoint(),
+                headers={
+                    "Authorization": f"Bearer {self.settings.mammouth_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=self.settings.mammouth_timeout_seconds,
+            )
+        except RequestException as exc:
+            raise RuntimeError(f"Mammouth API request failed: {exc}") from exc
 
         if response.status_code >= 400:
             try:
@@ -56,7 +60,10 @@ class MammouthClient:
                 error_body = response.text
             raise RuntimeError(f"Mammouth API error ({response.status_code}): {error_body}")
 
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise RuntimeError(f"Mammouth API returned invalid JSON: {response.text[:500]}") from exc
 
     @staticmethod
     def _extract_text_content(message: dict[str, Any]) -> str:

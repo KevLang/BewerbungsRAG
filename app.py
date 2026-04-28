@@ -264,7 +264,7 @@ def auth_me():
                 else ("rag" if user.role == EMPLOYER_ROLE else settings.owner_default_mode)
             ),
             "default_model": (
-                ""
+                resolve_model_for_user(user, None, None).id
                 if user.role == HEATLOAD_ROLE
                 else (settings.rag_chat_model if user.role == EMPLOYER_ROLE else settings.owner_default_model)
             ),
@@ -531,12 +531,16 @@ def heizlast_analyze_plan(user, project_id: str):
     uploads = request.files.getlist("files")
     if not uploads:
         return jsonify({"error": "No files uploaded."}), 400
+    selected_model = request.form.get("selected_model") or ""
     try:
-        return jsonify({"project": analyze_plan(user.username, project_id, uploads)})
+        return jsonify({"project": analyze_plan(user.username, project_id, uploads, selected_model=selected_model)})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except RuntimeError as exc:
         return jsonify({"error": str(exc)}), 503
+    except Exception as exc:
+        app.logger.exception("Unexpected heat-load plan analysis error")
+        return jsonify({"error": f"Unerwarteter Fehler bei der Bauplananalyse: {exc}"}), 500
 
 
 @app.post("/api/heizlast/projects/<project_id>/rag-context")

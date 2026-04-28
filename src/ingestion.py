@@ -11,6 +11,8 @@ Files from data/ are normalized into:
 import base64
 import io
 import os
+import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,7 +20,7 @@ import pandas as pd
 import pypdfium2 as pdfium
 from docx import Document as DocxDocument
 from langchain.indexes import SQLRecordManager, index
-from langchain_community.document_loaders import PyPDFLoader, TextLoader
+from langchain_community.document_loaders import TextLoader
 from langchain_core.documents import Document
 from langchain_postgres import PGVector
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -27,6 +29,29 @@ from PIL import Image
 from src.config import get_embeddings, get_settings
 from src.database import DocumentMetadata, DocumentRow, init_db, session_scope, set_state
 from src.mammouth import MammouthClient
+
+
+_BULLET_CHARS = "•●▪▫◦‣⁃"
+_DASH_BULLET_CHARS = "–—−"
+_TEXT_SPLIT_SEPARATORS = [
+    "\n\n## ",
+    "\n\n### ",
+    "\n\n",
+    "\n- ",
+    "\n",
+    ". ",
+    " ",
+    "",
+]
+
+
+@dataclass(frozen=True)
+class _PdfTextBlock:
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
 
 
 def _profile_image_path(data_dir: Path) -> Path | None:
@@ -57,6 +82,114 @@ def _load_docx(path: str) -> list[Document]:
     doc = DocxDocument(path)
     text = "\n\n".join(paragraph.text.strip() for paragraph in doc.paragraphs if paragraph.text.strip())
     return [Document(page_content=text, metadata={"source": path})]
+
+
+def _sanitize_text_for_embedding(text: str) -> str:
+    """Normalize list markers before embedding so skill lists survive parsing."""
+    normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    normalized = normalized.replace("\u00a0", " ")
+
+    bullet_class = re.escape(_BULLET_CHARS + _DASH_BULLET_CHARS)
+    normalized = re.sub(rf"(?m)^[ \t]*[{bullet_class}][ \t]*", "- ", normalized)
+    normalized = re.sub(rf"(?m)^[ \t]*[{bullet_class}]$", "-", normalized)
+    normalized = re.sub(rf"[ \t]*[{re.escape(_BULLET_CHARS)}][ \t]*", "\n- ", normalized)
+    normalized = re.sub(r"(?m)^[ \t]*-[ \t]*", "- ", normalized)
+    normalized = re.sub(r"[ \t]+", " ", normalized)
+    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
+    return normalized.strip()
+
+
+def _normalize_pdf_block_text(text: str) -> str:
+    lines = []
+    for raw_line in _sanitize_text_for_embedding(text).splitlines():
+        line = raw_line.strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _group_pdf_blocks_by_layout(blocks: list[_PdfTextBlock], page_width: float) -> list[tuple[str, list[_PdfTextBlock]]]:
+    text_blocks = [block for block in blocks if block.text.strip()]
+    if not text_blocks:
+        return []
+
+    full_width_blocks = [block for block in text_blocks if (block.x1 - block.x0) >= page_width * 0.68]
+    column_blocks = [block for block in text_blocks if block not in full_width_blocks]
+    groups: list[tuple[str, list[_PdfTextBlock]]] = []
+
+    if full_width_blocks:
+        groups.append(("full_width", sorted(full_width_blocks, key=lambda block: (block.y0, block.x0))))
+
+    if not column_blocks:
+        return groups
+
+    centers = sorted((block.x0 + block.x1) / 2 for block in column_blocks)
+    gaps = [(centers[index + 1] - centers[index], index) for index in range(len(centers) - 1)]
+    largest_gap, gap_index = max(gaps, default=(0.0, -1))
+    min_gap = max(60.0, page_width * 0.12)
+
+    if gap_index >= 0 and largest_gap >= min_gap:
+        split_x = (centers[gap_index] + centers[gap_index + 1]) / 2
+        left = [block for block in column_blocks if (block.x0 + block.x1) / 2 <= split_x]
+        right = [block for block in column_blocks if (block.x0 + block.x1) / 2 > split_x]
+        if left and right:
+            groups.append(("left_column", sorted(left, key=lambda block: (block.y0, block.x0))))
+            groups.append(("right_column", sorted(right, key=lambda block: (block.y0, block.x0))))
+            return groups
+
+    groups.append(("main", sorted(column_blocks, key=lambda block: (block.y0, block.x0))))
+    return groups
+
+
+def _load_pdf_layout_aware(path: Path, relative_path: str) -> list[Document]:
+    try:
+        import fitz
+    except ImportError as exc:
+        raise RuntimeError("PyMuPDF is required for layout-aware PDF ingestion. Install requirements.txt again.") from exc
+
+    documents: list[Document] = []
+    with fitz.open(path) as pdf:
+        for page_index, page in enumerate(pdf, start=1):
+            raw_blocks = page.get_text("blocks", sort=False)
+            blocks = []
+            for raw_block in raw_blocks:
+                if len(raw_block) < 7:
+                    continue
+                x0, y0, x1, y1, text, _block_no, block_type = raw_block[:7]
+                if block_type != 0:
+                    continue
+                block_text = _normalize_pdf_block_text(str(text))
+                if block_text:
+                    blocks.append(_PdfTextBlock(float(x0), float(y0), float(x1), float(y1), block_text))
+
+            for region, region_blocks in _group_pdf_blocks_by_layout(blocks, float(page.rect.width)):
+                page_content = "\n\n".join(block.text for block in region_blocks).strip()
+                if not page_content:
+                    continue
+                documents.append(
+                    Document(
+                        page_content=page_content,
+                        metadata={
+                            "source": relative_path,
+                            "page": page_index,
+                            "layout_region": region,
+                        },
+                    )
+                )
+
+    return documents
+
+
+def _sanitize_documents(documents: list[Document]) -> list[Document]:
+    sanitized = []
+    for doc in documents:
+        sanitized.append(
+            Document(
+                page_content=_sanitize_text_for_embedding(doc.page_content),
+                metadata=dict(doc.metadata),
+            )
+        )
+    return sanitized
 
 
 def _read_structured_file(path: str) -> pd.DataFrame:
@@ -154,6 +287,7 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=settings.chunk_size,
         chunk_overlap=settings.chunk_overlap,
+        separators=_TEXT_SPLIT_SEPARATORS,
     )
 
     all_text_docs: list[Document] = []
@@ -181,8 +315,8 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
             try:
                 if extension in {"pdf", "txt", "md", "docx"}:
                     if extension == "pdf":
-                        loaded_docs = PyPDFLoader(str(path)).load()
-                        doc_type = "unstructured"
+                        loaded_docs = _load_pdf_layout_aware(path, relative_path)
+                        doc_type = "unstructured_layout"
                         if not _pdf_contains_text(loaded_docs):
                             # Scanned PDFs often contain no machine-readable
                             # text. In that case render pages and OCR them.
@@ -201,6 +335,7 @@ def run_batch_ingestion(data_dir: str | None = None) -> dict:
                         doc.metadata["file_id"] = relative_path
                         doc.metadata["file_title"] = file_title
 
+                    loaded_docs = _sanitize_documents(loaded_docs)
                     split_docs = splitter.split_documents(loaded_docs)
                     all_text_docs.extend(split_docs)
                     chunk_count += len(split_docs)

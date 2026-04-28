@@ -14,9 +14,11 @@ async function request(path, options = {}) {
 
   const isJson = response.headers.get("content-type")?.includes("application/json");
   const payload = isJson ? await response.json() : null;
+  const textPayload = isJson ? "" : await response.text();
 
   if (!response.ok) {
-    const error = new Error(payload?.error || `Request failed with status ${response.status}`);
+    const readableText = textPayload.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const error = new Error(payload?.error || readableText || `Request failed with status ${response.status}`);
     error.status = response.status;
     error.payload = payload;
     throw error;
@@ -104,9 +106,12 @@ export const api = {
     request(`/api/heizlast/projects/${projectId}`, {
       method: "DELETE",
     }),
-  analyzeHeatLoadPlan: (projectId, files) => {
+  analyzeHeatLoadPlan: (projectId, files, selectedModel = "") => {
     const formData = new FormData();
     files.forEach((file) => formData.append("files", file));
+    if (selectedModel) {
+      formData.append("selected_model", selectedModel);
+    }
     return request(`/api/heizlast/projects/${projectId}/analyze-plan`, {
       method: "POST",
       body: formData,

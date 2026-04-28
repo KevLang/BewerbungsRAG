@@ -1119,6 +1119,17 @@ button:disabled {
   letter-spacing: 0;
 }
 
+.heat-user-meta {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.heat-user-meta span {
+  overflow-wrap: anywhere;
+}
+
 .heat-project-list {
   display: grid;
   gap: 8px;
@@ -1183,12 +1194,69 @@ button:disabled {
 }
 
 .heat-toolbar-actions {
+  align-items: flex-end;
   justify-content: flex-end;
+}
+
+.heat-model-field {
+  display: grid;
+  gap: 5px;
+  min-width: min(280px, 100%);
+}
+
+.heat-model-field span {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 750;
+}
+
+.heat-model-field select {
+  min-height: 45px;
+  border-radius: 10px;
+  padding: 10px 34px 10px 12px;
+  background: #ffffff;
 }
 
 .heat-file-button {
   position: relative;
   overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 45px;
+  padding: 11px 16px;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0f766e 0%, #138f84 55%, #1a73e8 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 26px rgba(15, 118, 110, 0.2);
+  cursor: pointer;
+  font-weight: 750;
+  white-space: nowrap;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.heat-file-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 16px 32px rgba(15, 118, 110, 0.24);
+  filter: saturate(1.04);
+}
+
+.heat-file-button.loading {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+.heat-file-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+  font-weight: 900;
+  line-height: 1;
 }
 
 .heat-file-button input {
@@ -1318,7 +1386,7 @@ button:disabled {
 
 .heat-summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  grid-template-columns: repeat(5, minmax(140px, 1fr));
   gap: 12px;
 }
 

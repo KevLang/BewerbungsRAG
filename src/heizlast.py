@@ -27,6 +27,7 @@ from werkzeug.utils import secure_filename
 from src.config import get_settings
 from src.database import get_state, set_state
 from src.mammouth import MammouthClient
+from src.model_catalog import preferred_heatload_model_id
 from src.tools import hybrid_search
 
 
@@ -39,6 +40,7 @@ MAX_VISION_BATCH_BYTES = 700 * 1024
 MAX_VISION_BATCH_IMAGES = 2
 MAX_PDF_RENDER_SCALE = 3.0
 VISION_IMAGE_JPEG_QUALITIES = (88, 82, 76, 70, 64, 58, 52, 46)
+GROUND_ANNUAL_VARIATION_FACTOR = 1.45
 ROOM_AREA_PATTERN = re.compile(r"(?P<area>\d{1,3}(?:[.,]\d{1,2})?)\s*m(?:2|²)", re.IGNORECASE)
 ROOM_NAME_BLOCKLIST = {
     "garage",
@@ -213,6 +215,7 @@ def _blank_project(username: str, title: str) -> dict:
         "rooms": [],
         "manual_context": "",
         "rag_context": "",
+        "selected_model": "",
         "plan_files": [],
         "extraction": {"status": "empty", "raw_text": "", "notes": []},
     }
@@ -342,6 +345,7 @@ def _normalize_room(room: dict, building: dict) -> dict:
         "mechanical_supply_m3h": _to_float(room.get("mechanical_supply_m3h"), 0.0),
         "mechanical_exhaust_m3h": _to_float(room.get("mechanical_exhaust_m3h"), 0.0),
         "supply_temperature_c": _optional_float(room.get("supply_temperature_c")),
+        "additional_heatup_w": _to_float(room.get("additional_heatup_w"), 0.0),
         "components": [
             _normalize_component(component, building)
             for component in room.get("components", [])
@@ -365,6 +369,7 @@ def _normalize_project(project: dict) -> dict:
         "rooms": [_normalize_room(room, building) for room in project.get("rooms", []) if isinstance(room, dict)],
         "manual_context": str(project.get("manual_context") or ""),
         "rag_context": str(project.get("rag_context") or ""),
+        "selected_model": str(project.get("selected_model") or ""),
         "plan_files": list(project.get("plan_files") or []),
         "extraction": project.get("extraction") or {"status": "empty", "raw_text": "", "notes": []},
     }
@@ -388,6 +393,24 @@ def _component_area(component: dict) -> float:
     return max((gross - deduction) * count, 0.0)
 
 
+def _ground_temperature_factor(room_temp: float, outside_temp: float, building: dict) -> float:
+    denominator = room_temp - outside_temp
+    if abs(denominator) < 0.001:
+        return 0.0
+
+    annual_mean = _to_float(building.get("annual_mean_temperature_c"), DEFAULT_BUILDING["annual_mean_temperature_c"])
+    fg2 = (room_temp - annual_mean) / denominator
+
+    manual_fg2 = _optional_float(building.get("ground_reduction_factor"))
+    default_fg2 = DEFAULT_BUILDING["ground_reduction_factor"]
+    if manual_fg2 is not None and abs(manual_fg2 - default_fg2) > 0.005:
+        fg2 = manual_fg2
+
+    fg1 = _to_float(building.get("ground_annual_variation_factor"), GROUND_ANNUAL_VARIATION_FACTOR)
+    groundwater = _to_float(building.get("groundwater_factor"), DEFAULT_BUILDING["groundwater_factor"])
+    return max(fg1 * fg2 * groundwater, 0.0)
+
+
 def _temperature_factor(component: dict, room_temp: float, outside_temp: float, building: dict) -> float:
     explicit = _optional_float(component.get("correction_factor"))
     if explicit is not None:
@@ -401,7 +424,7 @@ def _temperature_factor(component: dict, room_temp: float, outside_temp: float, 
     if boundary == "outside":
         return 1.0
     if boundary == "ground":
-        return _to_float(building.get("ground_reduction_factor"), 0.33)
+        return _ground_temperature_factor(room_temp, outside_temp, building)
 
     adjacent = _optional_float(component.get("adjacent_temperature_c"))
     if adjacent is not None:
@@ -412,7 +435,7 @@ def _temperature_factor(component: dict, room_temp: float, outside_temp: float, 
 
 
 def _uses_thermal_bridge(component: dict) -> bool:
-    return component.get("boundary") in {"outside", "unheated", "ground"}
+    return component.get("boundary") in {"outside", "unheated"}
 
 
 def _ventilation_result(room: dict, building: dict, room_temp: float, outside_temp: float) -> dict:
@@ -445,7 +468,14 @@ def _ventilation_result(room: dict, building: dict, room_temp: float, outside_te
         supply_factor = (room_temp - supply_temp) / (room_temp - outside_temp)
 
     mechanical_infiltration = max(exhaust_flow - supply_flow, 0.0)
-    thermal_flow = max(minimum_flow, infiltration_flow + supply_flow * supply_factor + mechanical_infiltration)
+    has_mechanical_ventilation = supply_flow > 0.0 or exhaust_flow > 0.0
+    if has_mechanical_ventilation:
+        thermal_flow = max(infiltration_flow + supply_flow * supply_factor + mechanical_infiltration, 0.0)
+        formula = "Phi_V = 0,34 * (V_inf + V_su * f_v + V_mech,inf) * (theta_int - theta_e)"
+    else:
+        thermal_flow = max(minimum_flow, infiltration_flow)
+        formula = "Phi_V = 0,34 * max(V_min, V_inf) * (theta_int - theta_e)"
+
     coefficient = 0.34 * thermal_flow
     heat_loss = coefficient * (room_temp - outside_temp)
     return {
@@ -455,7 +485,7 @@ def _ventilation_result(room: dict, building: dict, room_temp: float, outside_te
         "thermal_flow_m3h": _round(thermal_flow),
         "heat_loss_w": _round(heat_loss, 0),
         "heat_loss_coefficient_wk": _round(coefficient),
-        "formula": "Phi_V = 0,34 * V_th * (theta_int - theta_e)",
+        "formula": formula,
     }
 
 
@@ -468,6 +498,7 @@ def calculate_project(project: dict) -> dict:
         "volume_m3": 0.0,
         "transmission_w": 0.0,
         "ventilation_w": 0.0,
+        "additional_heatup_w": 0.0,
         "standard_heat_load_w": 0.0,
         "norm_heat_load_w": 0.0,
         "transmission_by_boundary": {"outside": 0.0, "unheated": 0.0, "heated": 0.0, "ground": 0.0},
@@ -538,11 +569,12 @@ def calculate_project(project: dict) -> dict:
         totals["volume_m3"] += volume
         totals["transmission_w"] += transmission_w
         totals["ventilation_w"] += ventilation["heat_loss_w"]
+        totals["additional_heatup_w"] += max(additional, 0.0)
         for key, value in boundary_totals.items():
             totals["transmission_by_boundary"][key] = totals["transmission_by_boundary"].get(key, 0.0) + value
 
     totals["standard_heat_load_w"] = totals["transmission_w"] + totals["ventilation_w"]
-    totals["norm_heat_load_w"] = totals["standard_heat_load_w"]
+    totals["norm_heat_load_w"] = totals["standard_heat_load_w"] + totals["additional_heatup_w"]
 
     return {
         "generated_at": _now(),
@@ -554,6 +586,7 @@ def calculate_project(project: dict) -> dict:
             "V_inf = 2 * V_R * n50 * e * epsilon",
             "V_min = n_min * V_R",
             "Phi_V = 0,34 * V_th * (theta_int - theta_e)",
+            "H_T,ig = f_g1 * f_g2 * Summe(A_k * U_equiv,k) * G_W",
             "Phi_HL = Phi_T + Phi_V + max(Phi_comf, Phi_hu)",
         ],
         "rooms": room_results,
@@ -562,6 +595,7 @@ def calculate_project(project: dict) -> dict:
             "volume_m3": _round(totals["volume_m3"]),
             "transmission_w": _round(totals["transmission_w"], 0),
             "ventilation_w": _round(totals["ventilation_w"], 0),
+            "additional_heatup_w": _round(totals["additional_heatup_w"], 0),
             "standard_heat_load_w": _round(totals["standard_heat_load_w"], 0),
             "norm_heat_load_w": _round(totals["norm_heat_load_w"], 0),
             "specific_w_m2": _round(totals["norm_heat_load_w"] / totals["area_m2"], 1)
@@ -932,8 +966,11 @@ def _pil_to_vision_image(image: Image.Image, label: str) -> VisionImage:
 
 
 def _file_to_vision_image(path: Path, label: str) -> VisionImage:
-    with Image.open(path) as image:
-        return _pil_to_vision_image(image, label)
+    try:
+        with Image.open(path) as image:
+            return _pil_to_vision_image(image, label)
+    except OSError as exc:
+        raise ValueError(f"{label}: Bilddatei konnte nicht gelesen werden.") from exc
 
 
 def _pdf_render_scale(page) -> float:
@@ -943,9 +980,13 @@ def _pdf_render_scale(page) -> float:
 
 
 def _render_pdf(path: Path, source_name: str) -> tuple[list[VisionImage], list[str]]:
-    pdf = pdfium.PdfDocument(str(path))
     images: list[VisionImage] = []
     notes: list[str] = []
+    try:
+        pdf = pdfium.PdfDocument(str(path))
+    except Exception as exc:
+        raise ValueError(f"{source_name}: PDF konnte nicht gelesen oder gerendert werden.") from exc
+
     try:
         page_count = len(pdf)
         if page_count > MAX_VISION_PAGES:
@@ -955,9 +996,13 @@ def _render_pdf(path: Path, source_name: str) -> tuple[list[VisionImage], list[s
             )
 
         for page_index in range(min(page_count, MAX_VISION_PAGES)):
-            page = pdf[page_index]
-            bitmap = page.render(scale=_pdf_render_scale(page))
-            images.append(_pil_to_vision_image(bitmap.to_pil(), f"{source_name}, Seite {page_index + 1}"))
+            label = f"{source_name}, Seite {page_index + 1}"
+            try:
+                page = pdf[page_index]
+                bitmap = page.render(scale=_pdf_render_scale(page))
+                images.append(_pil_to_vision_image(bitmap.to_pil(), label))
+            except Exception as exc:
+                notes.append(f"{label}: Seite konnte nicht automatisch gerendert werden ({exc}).")
     finally:
         pdf.close()
     return images, notes
@@ -994,13 +1039,16 @@ def _save_plan_uploads(username: str, project_id: str, uploads) -> tuple[list[di
             }
         )
 
-        if suffix == ".pdf":
-            text_candidates.extend(_room_candidates_from_pdf_text(target))
-            rendered_images, render_notes = _render_pdf(target, safe_name)
-            vision_images.extend(rendered_images)
-            notes.extend(render_notes)
-        elif suffix in {".png", ".jpg", ".jpeg", ".webp"}:
-            vision_images.append(_file_to_vision_image(target, safe_name))
+        try:
+            if suffix == ".pdf":
+                text_candidates.extend(_room_candidates_from_pdf_text(target))
+                rendered_images, render_notes = _render_pdf(target, safe_name)
+                vision_images.extend(rendered_images)
+                notes.extend(render_notes)
+            elif suffix in {".png", ".jpg", ".jpeg", ".webp"}:
+                vision_images.append(_file_to_vision_image(target, safe_name))
+        except ValueError as exc:
+            notes.append(str(exc))
 
     return saved_files, vision_images, text_candidates, notes
 
@@ -1141,16 +1189,35 @@ def _analyze_vision_batch(
     project: dict,
     batch: list[VisionImage],
     text_candidates: list[dict],
+    model_name: str | None,
 ) -> tuple[str, dict]:
     prompt = _extraction_prompt(project, [image.label for image in batch], text_candidates)
-    raw = client.complete_with_images(prompt, [image.data_url for image in batch], max_tokens=5000)
+    raw = client.complete_with_images(prompt, [image.data_url for image in batch], model=model_name, max_tokens=5000)
     return raw, _extract_json_object(raw)
 
 
-def analyze_plan(username: str, project_id: str, uploads) -> dict:
+def analyze_plan(username: str, project_id: str, uploads, selected_model: str | None = None) -> dict:
     project = get_project(username, project_id)
+    model_name = (selected_model or project.get("selected_model") or preferred_heatload_model_id()).strip()
     saved_files, vision_images, text_candidates, processing_notes = _save_plan_uploads(username, project_id, uploads)
     if not vision_images:
+        if text_candidates:
+            merged, extraction_notes = _merge_room_candidates(project, [{}], text_candidates)
+            merged["plan_files"] = list(project.get("plan_files", [])) + saved_files
+            merged["selected_model"] = model_name
+            merged["extraction"] = {
+                "status": "extracted",
+                "raw_text": "",
+                "notes": processing_notes
+                + [
+                    "Die Bildanalyse konnte nicht gestartet werden; erkannte Raeume aus dem PDF-Textlayer wurden uebernommen."
+                ]
+                + extraction_notes,
+                "updated_at": _now(),
+            }
+            return _replace_project(username, _normalize_project(merged))
+        if processing_notes:
+            raise ValueError("Keine auswertbaren PDF- oder Bilddateien hochgeladen. " + " ".join(processing_notes))
         raise ValueError("Keine auswertbaren PDF- oder Bilddateien hochgeladen.")
 
     client = MammouthClient()
@@ -1160,7 +1227,7 @@ def analyze_plan(username: str, project_id: str, uploads) -> dict:
 
     for batch_index, batch in enumerate(_vision_batches(vision_images), start=1):
         try:
-            raw, extracted = _analyze_vision_batch(client, project, batch, text_candidates)
+            raw, extracted = _analyze_vision_batch(client, project, batch, text_candidates, model_name)
         except RuntimeError as exc:
             if "413" in str(exc):
                 labels = ", ".join(image.label for image in batch)
@@ -1186,6 +1253,7 @@ def analyze_plan(username: str, project_id: str, uploads) -> dict:
 
     merged, extraction_notes = _merge_room_candidates(project, extracted_payloads, text_candidates)
     merged["plan_files"] = list(project.get("plan_files", [])) + saved_files
+    merged["selected_model"] = model_name
     merged["extraction"] = {
         "status": "extracted",
         "raw_text": "\n\n---\n\n".join(raw_chunks),

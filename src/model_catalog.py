@@ -10,6 +10,15 @@ from src.config import get_settings
 from src.mammouth import MammouthClient
 from src.roles import EMPLOYER_ROLE, HEATLOAD_ROLE, OWNER_ROLE
 
+HEATLOAD_MODEL_PREFERENCES = (
+    "gemini-3.1-pro-preview",
+    "claude-opus-4-6",
+    "gpt-5.2",
+    "gpt-5.4",
+    "gpt-5.5",
+    "gpt-4o",
+)
+
 
 @dataclass(frozen=True)
 class ModelSpec:
@@ -154,10 +163,51 @@ def get_model_catalog() -> list[ModelSpec]:
     )
 
 
+def _dedupe_query_models(specs: list[ModelSpec]) -> list[ModelSpec]:
+    settings = get_settings()
+    seen: dict[str, ModelSpec] = {}
+    for spec in specs:
+        if spec.mode == "image":
+            continue
+        seen.setdefault(spec.id, spec)
+
+    fallback_id = settings.mammouth_vision_model or settings.mammouth_model
+    if fallback_id and fallback_id not in seen:
+        seen[fallback_id] = ModelSpec(
+            id=fallback_id,
+            label=f"{fallback_id} (Vision Default)",
+            mode="chat",
+            description="Fallback-Modell fuer die Bauplananalyse.",
+            family="vision",
+            sort_order=15,
+            owner_access=True,
+            employer_access=False,
+        )
+
+    return sorted(
+        seen.values(),
+        key=lambda item: (item.sort_order, item.label.lower(), item.id.lower()),
+    )
+
+
+def preferred_heatload_model_id(specs: list[ModelSpec] | None = None) -> str:
+    settings = get_settings()
+    query_models = _dedupe_query_models(specs or get_model_catalog())
+    available_ids = {spec.id for spec in query_models}
+    for model_id in HEATLOAD_MODEL_PREFERENCES:
+        if model_id in available_ids:
+            return model_id
+
+    fallback_id = settings.mammouth_vision_model or settings.mammouth_model
+    if fallback_id in available_ids:
+        return fallback_id
+    return query_models[0].id if query_models else fallback_id
+
+
 def list_models_for_user(user: AuthUser) -> list[dict]:
     role = user.role.lower()
     if role == HEATLOAD_ROLE:
-        return []
+        return [asdict(spec) for spec in _dedupe_query_models(get_model_catalog())]
 
     result = []
     for spec in get_model_catalog():
@@ -172,8 +222,21 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
     role = user.role.lower()
     catalog = get_model_catalog()
 
-    if role in {EMPLOYER_ROLE, HEATLOAD_ROLE}:
-        # Restricted roles are intentionally fixed to the curated RAG model.
+    if role == HEATLOAD_ROLE:
+        selected_id = preferred_heatload_model_id(catalog)
+        return ModelSpec(
+            id=selected_id,
+            label=selected_id,
+            mode="chat",
+            description="Ausgewaehltes Modell fuer die Bauplananalyse.",
+            family="vision",
+            sort_order=15,
+            owner_access=False,
+            employer_access=False,
+        )
+
+    if role == EMPLOYER_ROLE:
+        # Employers are intentionally fixed to the curated RAG model.
         return ModelSpec(
             id=settings.rag_chat_model,
             label=f"{settings.rag_chat_model} (RAG)",

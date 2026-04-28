@@ -3,6 +3,50 @@ import { api } from "./api";
 
 const COMPONENT_TYPES = ["AW", "AF", "AT", "DA", "DE", "FB", "BE", "IW", "IT"];
 const BOUNDARIES = ["outside", "unheated", "heated", "ground"];
+const ROLE_LABELS = {
+  owner: "Owner",
+  employer: "Arbeitgeber",
+  heizlast: "Heizlastberechnung",
+};
+const HEATLOAD_MODEL_PREFERENCES = [
+  "gemini-3.1-pro-preview",
+  "claude-opus-4-6",
+  "gpt-5.2",
+  "gpt-5.4",
+  "gpt-5.5",
+  "gpt-4o",
+];
+
+function roleLabel(role) {
+  return ROLE_LABELS[role] || role || "Unbekannt";
+}
+
+function preferredHeatLoadModel(models, fallback = "") {
+  const ids = new Set(models.map((model) => model.id));
+  const preferred = HEATLOAD_MODEL_PREFERENCES.find((modelId) => ids.has(modelId));
+  if (preferred) {
+    return preferred;
+  }
+  if (fallback && ids.has(fallback)) {
+    return fallback;
+  }
+  return models[0]?.id || fallback || "";
+}
+
+function printFilePart(value, fallback) {
+  const normalized = String(value || fallback || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "");
+  return normalized || fallback;
+}
+
+function printDateStamp(date = new Date()) {
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}${month}${day}`;
+}
 
 function numberValue(value) {
   return value === null || value === undefined ? "" : value;
@@ -25,6 +69,14 @@ function fieldNumber(value) {
   }
   const parsed = Number(String(value).replace(",", "."));
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function roomHeatLoadFormula(room) {
+  const additional = Number(room.additional_heatup_w || 0);
+  if (additional > 0) {
+    return `Phi_HL = ${formatWatts(room.transmission_w)} + ${formatWatts(room.ventilation?.heat_loss_w)} + ${formatWatts(additional)} = ${formatWatts(room.norm_heat_load_w)}`;
+  }
+  return `Phi_HL = ${formatWatts(room.transmission_w)} + ${formatWatts(room.ventilation?.heat_loss_w)} = ${formatWatts(room.norm_heat_load_w)}`;
 }
 
 function Section({ title, actions, children, className = "" }) {
@@ -229,26 +281,20 @@ function RoomEditor({ room, result, onChange, onDelete }) {
   );
 }
 
-function ContextPanel({ project, onChange, onRagQuery, ragLoading }) {
-  const [query, setQuery] = useState("");
+function ContextPanel({ project, onChange }) {
+  const contextValue = [project.manual_context, project.rag_context].filter((value) => String(value || "").trim()).join("\n\n");
 
   return (
     <Section title="Zusatzkontext">
       <label className="heat-field full">
-        <span>Manueller Kontext</span>
+        <span>Kontext fuer Bauplananalyse</span>
         <textarea
-          rows="5"
-          value={project.manual_context || ""}
-          onChange={(event) => onChange({ ...project, manual_context: event.target.value })}
+          rows="7"
+          value={contextValue}
+          placeholder="Hinweise zu Gebaeude, U-Werten, Norm-Aussentemperatur, Raumhoehen oder Annahmen fuer die Analyse."
+          onChange={(event) => onChange({ ...project, manual_context: event.target.value, rag_context: "" })}
         />
       </label>
-      <div className="heat-rag-row">
-        <TextField label="RAG-Suchfrage" value={query} onChange={setQuery} placeholder="z.B. U-Werte fuer Dach und Fenster" />
-        <button type="button" onClick={() => onRagQuery(query)} disabled={ragLoading}>
-          {ragLoading ? "Laedt..." : "RAG-Kontext holen"}
-        </button>
-      </div>
-      {project.rag_context ? <pre className="heat-context-preview">{project.rag_context}</pre> : null}
     </Section>
   );
 }
@@ -281,6 +327,10 @@ function CalculationReport({ project }) {
         <div>
           <span>Lueftung</span>
           <strong>{formatWatts(summary.ventilation_w)}</strong>
+        </div>
+        <div>
+          <span>Aufheizen</span>
+          <strong>{formatWatts(summary.additional_heatup_w)}</strong>
         </div>
         <div>
           <span>Spezifisch</span>
@@ -349,7 +399,7 @@ function CalculationReport({ project }) {
               </div>
               <div className="heat-step total">
                 <strong>Raum-Heizlast</strong>
-                <code>Phi_HL = {formatWatts(room.transmission_w)} + {formatWatts(room.ventilation?.heat_loss_w)} = {formatWatts(room.norm_heat_load_w)}</code>
+                <code>{roomHeatLoadFormula(room)}</code>
               </div>
             </div>
           </article>
@@ -366,13 +416,36 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [ragLoading, setRagLoading] = useState(false);
+  const [modelOptions, setModelOptions] = useState([]);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [modelsLoading, setModelsLoading] = useState(true);
   const [error, setError] = useState("");
 
   const roomResults = useMemo(() => {
     const results = project?.calculation?.rooms || [];
     return new Map(results.map((result) => [result.room_id, result]));
   }, [project]);
+
+  function applyProject(nextProject, models = modelOptions, fallback = selectedModel) {
+    setProject(nextProject);
+    if (nextProject) {
+      setSelectedModel(preferredHeatLoadModel(models, nextProject.selected_model || fallback));
+    }
+  }
+
+  async function loadHeatLoadModels() {
+    setModelsLoading(true);
+    try {
+      const payload = await api.models();
+      const nextModels = payload.models || [];
+      setModelOptions(nextModels);
+      setSelectedModel((current) => preferredHeatLoadModel(nextModels, current || payload.selected || ""));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setModelsLoading(false);
+    }
+  }
 
   async function loadProjects(preferredId = "") {
     setLoading(true);
@@ -385,9 +458,9 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
       setActiveId(nextId);
       if (nextId) {
         const detail = await api.heatLoadProject(nextId);
-        setProject(detail.project);
+        applyProject(detail.project);
       } else {
-        setProject(null);
+        applyProject(null);
       }
     } catch (requestError) {
       setError(requestError.message);
@@ -398,12 +471,13 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
 
   useEffect(() => {
     loadProjects();
+    loadHeatLoadModels();
   }, []);
 
   async function createProject() {
     setError("");
     const payload = await api.createHeatLoadProject("Neue Heizlastberechnung");
-    setProject(payload.project);
+    applyProject(payload.project);
     await loadProjects(payload.project.id);
   }
 
@@ -411,7 +485,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     setActiveId(projectId);
     setError("");
     const payload = await api.heatLoadProject(projectId);
-    setProject(payload.project);
+    applyProject(payload.project);
   }
 
   async function saveProject() {
@@ -422,7 +496,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     setError("");
     try {
       const payload = await api.updateHeatLoadProject(project.id, project);
-      setProject(payload.project);
+      applyProject(payload.project);
       await loadProjects(payload.project.id);
     } catch (requestError) {
       setError(requestError.message);
@@ -459,29 +533,13 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     setUploading(true);
     setError("");
     try {
-      const payload = await api.analyzeHeatLoadPlan(project.id, Array.from(files));
-      setProject(payload.project);
+      const payload = await api.analyzeHeatLoadPlan(project.id, Array.from(files), selectedModel);
+      applyProject(payload.project);
       await loadProjects(payload.project.id);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
       setUploading(false);
-    }
-  }
-
-  async function fetchRagContext(query) {
-    if (!project) {
-      return;
-    }
-    setRagLoading(true);
-    setError("");
-    try {
-      const payload = await api.heatLoadRagContext(project.id, query);
-      setProject(payload.project);
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setRagLoading(false);
     }
   }
 
@@ -517,13 +575,36 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     setProject({ ...project, rooms: (project.rooms || []).filter((room) => room.id !== roomId) });
   }
 
+  function changeSelectedModel(modelId) {
+    setSelectedModel(modelId);
+    if (project) {
+      setProject({ ...project, selected_model: modelId });
+    }
+  }
+
+  function printCalculation() {
+    const previousTitle = document.title;
+    const projectName = printFilePart(project?.title || project?.building?.project_name, "Projekt");
+    const modelName = printFilePart(selectedModel || project?.selected_model, "Modell");
+    document.title = `Hwb${projectName}${modelName}${printDateStamp()}`;
+
+    const restoreTitle = () => {
+      document.title = previousTitle;
+    };
+    window.addEventListener("afterprint", restoreTitle, { once: true });
+    window.print();
+  }
+
   return (
     <main className="heat-shell">
       <aside className="heat-sidebar">
         <div className="heat-brand">
           <p className="eyebrow">HEIZLASTBERECHNUNG</p>
-          <h1>{profile.profile_name || "Gleit AI"}</h1>
-          <p className="muted">Angemeldet als {user.display_name || user.username}</p>
+          <h1>{user.display_name || user.username || "Benutzer"}</h1>
+          <div className="heat-user-meta">
+            <span>Benutzer: {user.username}</span>
+            <span>Rolle: {roleLabel(user.role)}</span>
+          </div>
         </div>
 
         <button type="button" onClick={createProject}>
@@ -557,18 +638,40 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
             <h2>{project?.title || "Heizlastberechnung"}</h2>
           </div>
           <div className="heat-toolbar-actions">
-            <label className="secondary-button heat-file-button">
-              {uploading ? "Analyse laeuft..." : "Bauplan auslesen"}
-              <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={(event) => analyzePlan(event.target.files || [])} />
+            <label className="heat-model-field">
+              <span>Abfragemodell</span>
+              <select
+                value={selectedModel}
+                onChange={(event) => changeSelectedModel(event.target.value)}
+                disabled={modelsLoading || uploading || !modelOptions.length}
+              >
+                {modelOptions.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.label || model.id}
+                  </option>
+                ))}
+                {!modelOptions.length && selectedModel ? <option value={selectedModel}>{selectedModel}</option> : null}
+              </select>
             </label>
-            <button type="button" className="secondary-button" onClick={() => window.print()}>
-              Drucken
-            </button>
-            <button type="button" className="danger-button" onClick={deleteProject} disabled={!project || saving}>
-              Projekt loeschen
+            <label className={`heat-file-button${uploading ? " loading" : ""}`}>
+              <span className="heat-file-icon" aria-hidden="true">{uploading ? "..." : "PDF"}</span>
+              <span>{uploading ? "Analyse laeuft..." : "Bauplan auslesen"}</span>
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                disabled={uploading || !project}
+                onChange={(event) => analyzePlan(event.target.files || [])}
+              />
+            </label>
+            <button type="button" onClick={printCalculation} disabled={!project}>
+              Berechnung drucken
             </button>
             <button type="button" onClick={saveProject} disabled={!project || saving}>
               {saving ? "Speichert..." : "Berechnung speichern"}
+            </button>
+            <button type="button" className="danger-button" onClick={deleteProject} disabled={!project || saving}>
+              Projekt loeschen
             </button>
           </div>
         </header>
@@ -585,7 +688,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
         {project ? (
           <>
             <BuildingForm project={project} onChange={setProject} />
-            <ContextPanel project={project} onChange={setProject} onRagQuery={fetchRagContext} ragLoading={ragLoading} />
+            <ContextPanel project={project} onChange={setProject} />
 
             <Section
               title="Raeume und Bauteile"

@@ -1,9 +1,11 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
 from src.heizlast import MAX_VISION_IMAGE_BYTES, calculate_project
-from src.heizlast import _merge_room_candidates, _pil_to_vision_image, _to_float, _vision_batches
+from src.heizlast import _merge_room_candidates, _pil_to_vision_image, _render_pdf, _to_float, _vision_batches
 
 
 class HeatLoadCalculationTest(unittest.TestCase):
@@ -74,6 +76,90 @@ class HeatLoadCalculationTest(unittest.TestCase):
         self.assertGreater(result["summary"]["ventilation_w"], 0)
         self.assertEqual(result["rooms"][0]["ventilation"]["thermal_flow_m3h"], 12.5)
 
+    def test_mechanical_ventilation_does_not_compare_against_minimum_flow(self):
+        project = {
+            "building": {
+                "outside_temperature_c": -10,
+                "ventilation_enabled": True,
+                "n50_h": 0,
+                "shielding_coefficient": 0,
+            },
+            "rooms": [
+                {
+                    "id": "room-1",
+                    "name": "Wohnen",
+                    "volume_m3": 100,
+                    "indoor_temperature_c": 20,
+                    "min_air_change_h": 1.0,
+                    "mechanical_supply_m3h": 20,
+                    "components": [],
+                }
+            ],
+        }
+
+        result = calculate_project(project)
+
+        self.assertEqual(result["rooms"][0]["ventilation"]["thermal_flow_m3h"], 20)
+        self.assertEqual(result["summary"]["ventilation_w"], 204)
+
+    def test_ground_loss_uses_din_ground_factors_without_thermal_bridge_addition(self):
+        project = {
+            "building": {
+                "outside_temperature_c": -10,
+                "annual_mean_temperature_c": 10,
+                "thermal_bridge_u": 0.1,
+                "groundwater_factor": 1.0,
+                "ventilation_enabled": False,
+            },
+            "rooms": [
+                {
+                    "id": "room-1",
+                    "name": "Keller",
+                    "area_m2": 10,
+                    "volume_m3": 25,
+                    "indoor_temperature_c": 20,
+                    "components": [
+                        {
+                            "id": "floor-1",
+                            "type": "BE",
+                            "boundary": "ground",
+                            "area_m2": 10,
+                            "u_value": 0.24,
+                        }
+                    ],
+                }
+            ],
+        }
+
+        result = calculate_project(project)
+        component = result["rooms"][0]["components"][0]
+
+        self.assertEqual(component["corrected_u_w_m2k"], 0.24)
+        self.assertEqual(component["temperature_factor"], 0.483)
+        self.assertEqual(component["heat_loss_w"], 35)
+
+    def test_additional_heatup_is_included_in_building_summary(self):
+        project = {
+            "building": {"outside_temperature_c": -10, "ventilation_enabled": False},
+            "rooms": [
+                {
+                    "id": "room-1",
+                    "name": "Wohnen",
+                    "area_m2": 10,
+                    "volume_m3": 25,
+                    "indoor_temperature_c": 20,
+                    "additional_heatup_w": 150,
+                    "components": [],
+                }
+            ],
+        }
+
+        result = calculate_project(project)
+
+        self.assertEqual(result["rooms"][0]["norm_heat_load_w"], 150)
+        self.assertEqual(result["summary"]["additional_heatup_w"], 150)
+        self.assertEqual(result["summary"]["norm_heat_load_w"], 150)
+
     def test_plan_images_are_compressed_for_vision_requests(self):
         image = Image.effect_noise((3000, 1800), 100).convert("RGB")
 
@@ -123,6 +209,11 @@ class HeatLoadCalculationTest(unittest.TestCase):
         self.assertEqual(merged["rooms"][0]["name"], "Essen/Wohnen")
         self.assertGreater(len(merged["rooms"][0]["components"]), 0)
         self.assertTrue(any("PDF-Textlayer" in note for note in notes))
+
+    def test_invalid_pdf_returns_readable_error(self):
+        with patch("src.heizlast.pdfium.PdfDocument", side_effect=Exception("broken pdf")):
+            with self.assertRaisesRegex(ValueError, "PDF konnte nicht gelesen"):
+                _render_pdf(Path("broken.pdf"), "broken.pdf")
 
 
 if __name__ == "__main__":
