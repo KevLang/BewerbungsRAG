@@ -23,12 +23,12 @@ function roleLabel(role) {
 
 function preferredHeatLoadModel(models, fallback = "") {
   const ids = new Set(models.map((model) => model.id));
+  if (fallback && ids.has(fallback)) {
+    return fallback;
+  }
   const preferred = HEATLOAD_MODEL_PREFERENCES.find((modelId) => ids.has(modelId));
   if (preferred) {
     return preferred;
-  }
-  if (fallback && ids.has(fallback)) {
-    return fallback;
   }
   return models[0]?.id || fallback || "";
 }
@@ -530,11 +530,13 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     if (!project || !files.length) {
       return;
     }
+    const activeModel = selectedModel || project.selected_model || "";
     setUploading(true);
     setError("");
+    setProject({ ...project, selected_model: activeModel });
     try {
-      const payload = await api.analyzeHeatLoadPlan(project.id, Array.from(files), selectedModel);
-      applyProject(payload.project);
+      const payload = await api.analyzeHeatLoadPlan(project.id, Array.from(files), activeModel);
+      applyProject(payload.project, modelOptions, activeModel);
       await loadProjects(payload.project.id);
     } catch (requestError) {
       setError(requestError.message);
