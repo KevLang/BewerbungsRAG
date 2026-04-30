@@ -3,7 +3,8 @@ from __future__ import annotations
 """Thin Mammouth API client for chat, OCR and model discovery."""
 
 import json
-from time import time
+import re
+from time import sleep, time
 from typing import Any
 
 import requests
@@ -20,6 +21,13 @@ def _extract_images(message: dict[str, Any]) -> list[str]:
         if url:
             images.append(url)
     return images
+
+
+class MammouthAPIError(RuntimeError):
+    def __init__(self, status_code: int, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.transient = transient
 
 
 class MammouthClient:
@@ -40,30 +48,70 @@ class MammouthClient:
         if not self.settings.mammouth_api_key:
             raise RuntimeError("MAMMOUTH_API_KEY is not configured.")
 
-        try:
-            response = requests.post(
-                self._endpoint(),
-                headers={
-                    "Authorization": f"Bearer {self.settings.mammouth_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-                timeout=self.settings.mammouth_timeout_seconds,
-            )
-        except RequestException as exc:
-            raise RuntimeError(f"Mammouth API request failed: {exc}") from exc
+        response = None
+        for attempt in range(2):
+            try:
+                response = requests.post(
+                    self._endpoint(),
+                    headers={
+                        "Authorization": f"Bearer {self.settings.mammouth_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                    timeout=self.settings.mammouth_timeout_seconds,
+                )
+            except RequestException as exc:
+                if attempt == 0:
+                    sleep(1)
+                    continue
+                raise RuntimeError(f"Mammouth API request failed: {exc}") from exc
+
+            if response.status_code not in {502, 503, 504} or attempt == 1:
+                break
+            sleep(1)
+
+        assert response is not None
 
         if response.status_code >= 400:
-            try:
-                error_body: Any = response.json()
-            except Exception:
-                error_body = response.text
-            raise RuntimeError(f"Mammouth API error ({response.status_code}): {error_body}")
+            transient = response.status_code in {502, 503, 504}
+            detail = self._readable_error_detail(response)
+            if transient:
+                message = (
+                    f"Mammouth API ist aktuell nicht erreichbar ({response.status_code} {response.reason}). "
+                    "Das ist ein Gateway-/Provider-Fehler außerhalb der App. Bitte erneut versuchen oder ein anderes Modell wählen."
+                )
+                if detail:
+                    message = f"{message} Detail: {detail}"
+                raise MammouthAPIError(response.status_code, message, transient=True)
+            raise MammouthAPIError(response.status_code, f"Mammouth API error ({response.status_code}): {detail}")
 
         try:
             return response.json()
         except ValueError as exc:
             raise RuntimeError(f"Mammouth API returned invalid JSON: {response.text[:500]}") from exc
+
+    @staticmethod
+    def _strip_html(value: str) -> str:
+        text = re.sub(r"<[^>]+>", " ", value or "")
+        return re.sub(r"\s+", " ", text).strip()
+
+    @classmethod
+    def _readable_error_detail(cls, response: requests.Response) -> str:
+        try:
+            error_body: Any = response.json()
+        except Exception:
+            return cls._strip_html(response.text)
+
+        if isinstance(error_body, dict):
+            error = error_body.get("error")
+            if isinstance(error, dict):
+                return str(error.get("message") or error.get("code") or error).strip()
+            if error:
+                return str(error).strip()
+            message = error_body.get("message") or error_body.get("detail")
+            if message:
+                return str(message).strip()
+        return json.dumps(error_body, ensure_ascii=False)
 
     @staticmethod
     def _extract_text_content(message: dict[str, Any]) -> str:
@@ -129,9 +177,9 @@ class MammouthClient:
                             {
                                 "type": "text",
                                 "text": (
-                                    "Extrahiere den vollstaendigen lesbaren Text aus diesen Bewerbungsunterlagen. "
-                                    "Nutze OCR, wenn noetig. Gib ausschliesslich den erkannten Text in sinnvoller "
-                                    f"Lesereihenfolge zurueck. Quelle: {source_name}"
+                                    "Extrahiere den vollständigen lesbaren Text aus diesen Bewerbungsunterlagen. "
+                                    "Nutze OCR, wenn nötig. Gib ausschließlich den erkannten Text in sinnvoller "
+                                    f"Lesereihenfolge zurück. Quelle: {source_name}"
                                 ),
                             },
                             *({"type": "image_url", "image_url": {"url": image_url}} for image_url in image_urls),
@@ -151,7 +199,7 @@ class MammouthClient:
         text_content = self._extract_text_content(message)
         if not text_content:
             raise RuntimeError(
-                f"Kein OCR-Text fuer {source_name} extrahiert. Antwort: {json.dumps(payload, ensure_ascii=False)}"
+                f"Kein OCR-Text für {source_name} extrahiert. Antwort: {json.dumps(payload, ensure_ascii=False)}"
             )
         return text_content
 

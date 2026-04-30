@@ -11,12 +11,12 @@ from src.mammouth import MammouthClient
 from src.roles import EMPLOYER_ROLE, HEATLOAD_ROLE, OWNER_ROLE
 
 HEATLOAD_MODEL_PREFERENCES = (
+    "gpt-4o",
     "gemini-3.1-pro-preview",
     "claude-opus-4-6",
     "gpt-5.2",
     "gpt-5.4",
     "gpt-5.5",
-    "gpt-4o",
 )
 
 
@@ -39,7 +39,7 @@ def _default_catalog() -> list[ModelSpec]:
             id=settings.owner_default_model,
             label=f"{settings.owner_default_model} (Owner Default)",
             mode="chat",
-            description="Freier Mammouth-Chat fuer den Owner.",
+            description="Freier Mammouth-Chat für den Owner.",
             family="flagship",
             sort_order=10,
             owner_access=True,
@@ -49,7 +49,7 @@ def _default_catalog() -> list[ModelSpec]:
             id=settings.rag_chat_model,
             label=f"{settings.rag_chat_model} (RAG)",
             mode="rag",
-            description="RAG-gestuetztes Modell fuer Bewerbungsunterlagen.",
+            description="RAG-gestütztes Modell für Bewerbungsunterlagen.",
             family="rag",
             sort_order=5,
             owner_access=True,
@@ -177,7 +177,7 @@ def _dedupe_query_models(specs: list[ModelSpec]) -> list[ModelSpec]:
             id=fallback_id,
             label=f"{fallback_id} (Vision Default)",
             mode="chat",
-            description="Fallback-Modell fuer die Bauplananalyse.",
+            description="Fallback-Modell für die Bauplananalyse.",
             family="vision",
             sort_order=15,
             owner_access=True,
@@ -228,7 +228,7 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
             id=selected_id,
             label=selected_id,
             mode="chat",
-            description="Ausgewaehltes Modell fuer die Bauplananalyse.",
+            description="Ausgewähltes Modell für die Bauplananalyse.",
             family="vision",
             sort_order=15,
             owner_access=False,
@@ -241,7 +241,7 @@ def resolve_model_for_user(user: AuthUser, requested_model: str | None, requeste
             id=settings.rag_chat_model,
             label=f"{settings.rag_chat_model} (RAG)",
             mode="rag",
-            description="Eingeschraenkter Arbeitgeberzugang mit RAG.",
+            description="Eingeschränkter Arbeitgeberzugang mit RAG.",
             family="rag",
             sort_order=5,
             owner_access=False,

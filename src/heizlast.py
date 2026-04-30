@@ -26,7 +26,7 @@ from werkzeug.utils import secure_filename
 
 from src.config import get_settings
 from src.database import get_state, set_state
-from src.mammouth import MammouthClient
+from src.mammouth import MammouthAPIError, MammouthClient
 from src.model_catalog import preferred_heatload_model_id
 from src.tools import hybrid_search
 
@@ -114,15 +114,15 @@ DEFAULT_U_VALUES = {
 }
 
 COMPONENT_TYPE_DEFAULTS = {
-    "AW": {"label": "Aussenwand", "boundary": "outside", "u_value": DEFAULT_U_VALUES["exterior_wall"]},
-    "AF": {"label": "Aussenfenster", "boundary": "outside", "u_value": DEFAULT_U_VALUES["window"]},
-    "AT": {"label": "Aussentuer", "boundary": "outside", "u_value": DEFAULT_U_VALUES["exterior_door"]},
+    "AW": {"label": "Außenwand", "boundary": "outside", "u_value": DEFAULT_U_VALUES["exterior_wall"]},
+    "AF": {"label": "Außenfenster", "boundary": "outside", "u_value": DEFAULT_U_VALUES["window"]},
+    "AT": {"label": "Außentür", "boundary": "outside", "u_value": DEFAULT_U_VALUES["exterior_door"]},
     "DA": {"label": "Dach", "boundary": "outside", "u_value": DEFAULT_U_VALUES["roof"]},
     "DE": {"label": "Decke", "boundary": "heated", "u_value": DEFAULT_U_VALUES["ceiling"]},
-    "FB": {"label": "Fussboden", "boundary": "heated", "u_value": DEFAULT_U_VALUES["floor"]},
+    "FB": {"label": "Fußboden", "boundary": "heated", "u_value": DEFAULT_U_VALUES["floor"]},
     "BE": {"label": "Erdreich", "boundary": "ground", "u_value": DEFAULT_U_VALUES["ground"]},
     "IW": {"label": "Innenwand", "boundary": "heated", "u_value": DEFAULT_U_VALUES["interior_wall"]},
-    "IT": {"label": "Innentuer", "boundary": "heated", "u_value": DEFAULT_U_VALUES["interior_door"]},
+    "IT": {"label": "Innentür", "boundary": "heated", "u_value": DEFAULT_U_VALUES["interior_door"]},
 }
 
 ROOM_TEMPERATURE_DEFAULTS = {
@@ -265,7 +265,7 @@ def _room_type_from_name(name: str) -> str:
     if "wc" in normalized:
         return "WC"
     if "kueche" in normalized or "kuche" in normalized:
-        return "Kueche"
+        return "Küche"
     if "wohnen" in normalized or "essen" in normalized:
         return "Wohnen"
     if "kind" in normalized:
@@ -273,7 +273,7 @@ def _room_type_from_name(name: str) -> str:
     if "eltern" in normalized or "schlafen" in normalized:
         return "Schlafen"
     if "buero" in normalized or "büro" in normalized:
-        return "Buero"
+        return "Büro"
     if "flur" in normalized or "treppe" in normalized:
         return "Verkehr"
     if "heizen" in normalized or "hauswirtschaft" in normalized or "speis" in normalized:
@@ -447,7 +447,7 @@ def _ventilation_result(room: dict, building: dict, room_temp: float, outside_te
             "thermal_flow_m3h": 0.0,
             "heat_loss_w": 0.0,
             "heat_loss_coefficient_wk": 0.0,
-            "formula": "Lueftung deaktiviert: Phi_V = 0 W",
+            "formula": "Lüftung deaktiviert: Phi_V = 0 W",
         }
 
     volume = _to_float(room.get("volume_m3"), 0.0)
@@ -579,9 +579,9 @@ def calculate_project(project: dict) -> dict:
     return {
         "generated_at": _now(),
         "formulas": [
-            "H_T,ie = Summe(A_k * (U_k + DeltaU_WB)) fuer Bauteile an Aussenluft",
-            "H_T,iue = Summe(A_k * (U_k + DeltaU_WB) * b_u) fuer unbeheizte Nachbarraeume",
-            "H_T,ij = Summe(A_k * U_k * f_ij) fuer beheizte Nachbarraeume",
+            "H_T,ie = Summe(A_k * (U_k + DeltaU_WB)) für Bauteile an Außenluft",
+            "H_T,iue = Summe(A_k * (U_k + DeltaU_WB) * b_u) für unbeheizte Nachbarräume",
+            "H_T,ij = Summe(A_k * U_k * f_ij) für beheizte Nachbarräume",
             "Phi_T = H_T * (theta_int - theta_e)",
             "V_inf = 2 * V_R * n50 * e * epsilon",
             "V_min = n_min * V_R",
@@ -821,7 +821,7 @@ def _estimated_components_for_room(room: dict, building: dict) -> list[dict]:
             "id": _new_id("bauteil"),
             "orientation": "",
             "type": "AW",
-            "label": "Aussenwand Naeherung aus Planflaeche",
+            "label": "Außenwand Näherung aus Planfläche",
             "boundary": "outside",
             "area_m2": _round(perimeter * height * outside_share),
             "u_value": DEFAULT_U_VALUES["exterior_wall"],
@@ -836,7 +836,7 @@ def _estimated_components_for_room(room: dict, building: dict) -> list[dict]:
                 "id": _new_id("bauteil"),
                 "orientation": "",
                 "type": "BE",
-                "label": "Boden gegen Erdreich Naeherung",
+                "label": "Boden gegen Erdreich Näherung",
                 "boundary": "ground",
                 "area_m2": _round(area),
                 "u_value": DEFAULT_U_VALUES["ground"],
@@ -850,7 +850,7 @@ def _estimated_components_for_room(room: dict, building: dict) -> list[dict]:
                 "id": _new_id("bauteil"),
                 "orientation": "",
                 "type": "DA",
-                "label": "Dach/Decke Naeherung",
+                "label": "Dach/Decke Näherung",
                 "boundary": "outside",
                 "area_m2": _round(area),
                 "u_value": DEFAULT_U_VALUES["roof"],
@@ -911,12 +911,12 @@ def _merge_room_candidates(project: dict, extracted_payloads: list[dict], text_c
         merged["rooms"] = rooms
         if estimated_count:
             notes.append(
-                f"Fuer {estimated_count} Raum/Raeume ohne eindeutig erkannte Bauteile wurden pruefbare "
-                "Naeherungsbauteile aus Raumflaeche und Geschoss erzeugt."
+                f"Für {estimated_count} Raum/Räume ohne eindeutig erkannte Bauteile wurden prüfbare "
+                "Näherungsbauteile aus Raumfläche und Geschoss erzeugt."
             )
 
     if text_candidates:
-        notes.append(f"{len(text_candidates)} beheizte Raum/Raeume wurden aus dem PDF-Textlayer uebernommen.")
+        notes.append(f"{len(text_candidates)} beheizte Raum/Räume wurden aus dem PDF-Textlayer übernommen.")
     return merged, notes
 
 
@@ -1148,19 +1148,19 @@ def _extraction_prompt(
         ensure_ascii=False,
     )
     return (
-        "Du liest Bauplaene fuer eine Heizlastberechnung nach DIN EN 12831 aus. "
-        "Extrahiere alle sicher erkennbaren Werte und gib ausschliesslich JSON zurueck. "
-        "Schaetze keine Werte, wenn sie nicht im Plan oder Kontext stehen. "
+        "Du liest Baupläne für eine Heizlastberechnung nach DIN EN 12831 aus. "
+        "Extrahiere alle sicher erkennbaren Werte und gib ausschließlich JSON zurück. "
+        "Schätze keine Werte, wenn sie nicht im Plan oder Kontext stehen. "
         "Nutze Meter, Quadratmeter, Kubikmeter, Grad Celsius und W/(m2K). "
         "Bei M 1:100 gilt: 1 cm im Plan entspricht 1 m real. "
-        "Wenn Raumflaechen im Plan stehen, uebernimm diese bevorzugt. "
-        "Wenn nur Massketten erkennbar sind, nutze sie zur Flaechenermittlung. "
-        "Erkenne jeden Raum einzeln. Erzeuge niemals nur Sammelraeume wie Untergeschoss, Erdgeschoss oder Obergeschoss. "
-        "Garage, Garagen, Zufahrt, Stellplaetze, Terrasse und Balkon duerfen nicht als beheizte Raeume ausgegeben werden. "
-        "Erkenne Geschosse, Raumnamen, Raumflaechen, Wand-/Fenster-/Tuerbauteile, Orientierungen und angrenzende Bereiche.\n\n"
+        "Wenn Raumflächen im Plan stehen, übernimm diese bevorzugt. "
+        "Wenn nur Maßketten erkennbar sind, nutze sie zur Flächenermittlung. "
+        "Erkenne jeden Raum einzeln. Erzeuge niemals nur Sammelräume wie Untergeschoss, Erdgeschoss oder Obergeschoss. "
+        "Garage, Garagen, Zufahrt, Stellplätze, Terrasse und Balkon dürfen nicht als beheizte Räume ausgegeben werden. "
+        "Erkenne Geschosse, Raumnamen, Raumflächen, Wand-/Fenster-/Türbauteile, Orientierungen und angrenzende Bereiche.\n\n"
         f"Bilder in dieser Anfrage:\n{images_context or 'Keine Bildlabels.'}\n\n"
         "Aus dem PDF-Textlayer bereits erkannte beheizte Raumkandidaten. "
-        "Diese Liste ist verbindlich, sofern sie zum Bild passt; ergaenze dazu Bauteile und fehlende Werte:\n"
+        "Diese Liste ist verbindlich, sofern sie zum Bild passt; ergänze dazu Bauteile und fehlende Werte:\n"
         f"{candidate_context or '[]'}\n\n"
         "JSON-Schema:\n"
         "{\n"
@@ -1180,7 +1180,7 @@ def _extraction_prompt(
         "\"thermal_bridge_u\": number, \"correction_factor\": number}]}],\n"
         "  \"notes\": [string]\n"
         "}\n\n"
-        f"Zusaetzlicher Kontext:\n{context or 'Kein Zusatzkontext.'}"
+        f"Zusätzlicher Kontext:\n{context or 'Kein Zusatzkontext.'}"
     )
 
 
@@ -1194,6 +1194,15 @@ def _analyze_vision_batch(
     prompt = _extraction_prompt(project, [image.label for image in batch], text_candidates)
     raw = client.complete_with_images(prompt, [image.data_url for image in batch], model=model_name, max_tokens=5000)
     return raw, _extract_json_object(raw)
+
+
+def _fallback_heatload_model(current_model: str) -> str:
+    settings = get_settings()
+    for model_id in (settings.mammouth_vision_model, "gpt-4o"):
+        candidate = str(model_id or "").strip()
+        if candidate and candidate != current_model:
+            return candidate
+    return ""
 
 
 def analyze_plan(username: str, project_id: str, uploads, selected_model: str | None = None) -> dict:
@@ -1210,7 +1219,7 @@ def analyze_plan(username: str, project_id: str, uploads, selected_model: str | 
                 "raw_text": "",
                 "notes": processing_notes
                 + [
-                    "Die Bildanalyse konnte nicht gestartet werden; erkannte Raeume aus dem PDF-Textlayer wurden uebernommen."
+                    "Die Bildanalyse konnte nicht gestartet werden; erkannte Räume aus dem PDF-Textlayer wurden übernommen."
                 ]
                 + extraction_notes,
                 "updated_at": _now(),
@@ -1224,15 +1233,42 @@ def analyze_plan(username: str, project_id: str, uploads, selected_model: str | 
     raw_chunks: list[str] = []
     extracted_payloads: list[dict] = []
     analysis_notes = list(processing_notes)
+    active_model = model_name
+    used_fallback_model = False
 
     for batch_index, batch in enumerate(_vision_batches(vision_images), start=1):
+        labels = ", ".join(image.label for image in batch)
         try:
-            raw, extracted = _analyze_vision_batch(client, project, batch, text_candidates, model_name)
+            raw, extracted = _analyze_vision_batch(client, project, batch, text_candidates, active_model)
+        except MammouthAPIError as exc:
+            if exc.status_code == 413:
+                raise RuntimeError(
+                    "Der Bauplan ist trotz automatischer Komprimierung noch zu groß für die Mammouth API. "
+                    f"Betroffene Seite(n): {labels}."
+                ) from exc
+            fallback_model = _fallback_heatload_model(active_model)
+            if exc.transient and not used_fallback_model and fallback_model:
+                analysis_notes.append(
+                    f"Das Abfragemodell {active_model} war vorübergehend nicht erreichbar "
+                    f"({exc.status_code}); die Analyse wurde mit {fallback_model} fortgesetzt."
+                )
+                try:
+                    raw, extracted = _analyze_vision_batch(client, project, batch, text_candidates, fallback_model)
+                except MammouthAPIError as fallback_exc:
+                    if fallback_exc.status_code == 413:
+                        raise RuntimeError(
+                            "Der Bauplan ist trotz automatischer Komprimierung noch zu groß für die Mammouth API. "
+                            f"Betroffene Seite(n): {labels}."
+                        ) from fallback_exc
+                    raise
+                active_model = fallback_model
+                used_fallback_model = True
+            else:
+                raise
         except RuntimeError as exc:
             if "413" in str(exc):
-                labels = ", ".join(image.label for image in batch)
                 raise RuntimeError(
-                    "Der Bauplan ist trotz automatischer Komprimierung noch zu gross fuer die Mammouth API. "
+                    "Der Bauplan ist trotz automatischer Komprimierung noch zu groß für die Mammouth API. "
                     f"Betroffene Seite(n): {labels}."
                 ) from exc
             raise
@@ -1242,7 +1278,7 @@ def analyze_plan(username: str, project_id: str, uploads, selected_model: str | 
             extracted_payloads.append(extracted)
         else:
             labels = ", ".join(image.label for image in batch)
-            analysis_notes.append(f"Keine verwertbare JSON-Struktur fuer {labels} erkannt.")
+            analysis_notes.append(f"Keine verwertbare JSON-Struktur für {labels} erkannt.")
 
     if not extracted_payloads and text_candidates:
         extracted_payloads = [{}]
@@ -1253,7 +1289,7 @@ def analyze_plan(username: str, project_id: str, uploads, selected_model: str | 
 
     merged, extraction_notes = _merge_room_candidates(project, extracted_payloads, text_candidates)
     merged["plan_files"] = list(project.get("plan_files", [])) + saved_files
-    merged["selected_model"] = model_name
+    merged["selected_model"] = active_model
     merged["extraction"] = {
         "status": "extracted",
         "raw_text": "\n\n---\n\n".join(raw_chunks),

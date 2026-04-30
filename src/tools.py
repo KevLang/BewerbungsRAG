@@ -296,7 +296,7 @@ def query_tabular_data(sql_query: str) -> str:
 
 @tool
 def list_available_documents() -> str:
-    """Ruft alle verfuegbaren Dokumente und deren Typen aus 'document_metadata' ab."""
+    """Ruft alle verfügbaren Dokumente und deren Typen aus 'document_metadata' ab."""
     try:
         with engine.connect() as conn:
             rows = conn.execute(
@@ -338,13 +338,13 @@ def search_knowledge_base(query: str) -> str:
 @tool
 def hybrid_search(query: str) -> str:
     """
-    Fuehrt eine hybride Suche mit parallelem Retrieval aus:
-    1) Vektor-Retrieval ueber den Embedding-Index
+    Führt eine hybride Suche mit parallelem Retrieval aus:
+    1) Vektor-Retrieval über den Embedding-Index
     2) PostgreSQL Full-Text Search via websearch_to_tsquery
     3) Reciprocal Rank Fusion (RRF, k=60)
 
-    Die Rueckgabe ist JSON mit den Einzelresultaten, der fusionierten Kontextliste
-    und vorbereiteten Top-10-Kandidaten fuer optionales Re-Ranking.
+    Die Rückgabe ist JSON mit den Einzelresultaten, der fusionierten Kontextliste
+    und vorbereiteten Top-10-Kandidaten für optionales Re-Ranking.
     """
     try:
         # Run semantic vector retrieval and PostgreSQL full-text search in
@@ -387,7 +387,7 @@ def hybrid_search(query: str) -> str:
 @tool
 def get_file_contents(file_id: str) -> str:
     """
-    Gibt den gesamten indizierten Text fuer eine Datei zurueck.
+    Gibt den gesamten indizierten Text für eine Datei zurück.
     file_id entspricht dem relativen Dateipfad in den Metadaten.
     """
     settings = get_settings()
@@ -407,7 +407,7 @@ def get_file_contents(file_id: str) -> str:
             ).fetchone()
 
         if not row or not row[0]:
-            return "Kein Dokumentinhalt fuer diese file_id gefunden."
+            return "Kein Dokumentinhalt für diese file_id gefunden."
         return row[0]
     except Exception as exc:
         return f"Fehler beim Laden des Dokumentinhalts: {exc}"

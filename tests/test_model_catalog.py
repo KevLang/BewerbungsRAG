@@ -6,14 +6,14 @@ from src.model_catalog import ModelSpec, list_models_for_user, preferred_heatloa
 
 
 class ModelCatalogTest(unittest.TestCase):
-    def test_heatload_prefers_configured_priority_model_when_available(self):
+    def test_heatload_prefers_stable_vision_default_when_available(self):
         specs = [
             ModelSpec(id="gpt-4.1-mini", label="GPT 4.1 Mini", mode="chat", description=""),
             ModelSpec(id="gpt-5.2", label="GPT 5.2", mode="chat", description=""),
             ModelSpec(id="gpt-4o", label="GPT 4o", mode="chat", description=""),
         ]
 
-        self.assertEqual(preferred_heatload_model_id(specs), "gpt-5.2")
+        self.assertEqual(preferred_heatload_model_id(specs), "gpt-4o")
 
     def test_heatload_model_list_excludes_image_generation_models(self):
         user = AuthUser("heizlast", "Heizlast", "hash", "heizlast")

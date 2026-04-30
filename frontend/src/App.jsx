@@ -92,7 +92,7 @@ function LoginView({ onLogin, loading, error }) {
       <section className="login-card">
         <div className="login-brand">
           <img className="login-logo" src="/gleitai.svg" alt="" aria-hidden="true" />
-          <p className="eyebrow">GESCHUETZTER ZUGANG</p>
+          <p className="eyebrow">GESCHÜTZTER ZUGANG</p>
           <h1 className="login-wordmark">Gleit AI</h1>
         </div>
         <form className="login-form" onSubmit={submit}>
@@ -110,7 +110,7 @@ function LoginView({ onLogin, loading, error }) {
             />
           </label>
           <button type="submit" disabled={loading}>
-            {loading ? "Anmeldung laeuft..." : "Anmelden"}
+            {loading ? "Anmeldung läuft..." : "Anmelden"}
           </button>
         </form>
         {error ? <p className="error-text">{error}</p> : null}
@@ -143,8 +143,8 @@ function SessionList({ sessions, activeSessionId, onSelect, onCreate, onDelete, 
               type="button"
               className="session-delete-button"
               onClick={() => onDelete(chatSession.id)}
-              aria-label={`Gespraech "${chatSession.title}" loeschen`}
-              title="Gespraech loeschen"
+              aria-label={`Gespräch "${chatSession.title}" löschen`}
+              title="Gespräch löschen"
             >
               <TrashIcon />
             </button>
@@ -764,7 +764,7 @@ function App() {
       return;
     }
 
-    if (!window.confirm(`Soll das Gespraech "${targetSession.title}" wirklich geloescht werden?`)) {
+    if (!window.confirm(`Soll das Gespräch "${targetSession.title}" wirklich gelöscht werden?`)) {
       return;
     }
 
@@ -862,7 +862,7 @@ function App() {
   const handleResetRag = async () => {
     if (
       !window.confirm(
-        "Soll die komplette Wissensbasis wirklich zurueckgesetzt werden? Hochgeladene Unterlagen und Indexdaten werden entfernt.",
+        "Soll die komplette Wissensbasis wirklich zurückgesetzt werden? Hochgeladene Unterlagen und Indexdaten werden entfernt.",
       )
     ) {
       return;
@@ -878,7 +878,7 @@ function App() {
       if (refreshed) {
         setAdminFeedback({
           kind: "success",
-          text: payload.message || "Die Wissensbasis wurde zurueckgesetzt.",
+          text: payload.message || "Die Wissensbasis wurde zurückgesetzt.",
         });
       }
     } catch (resetError) {

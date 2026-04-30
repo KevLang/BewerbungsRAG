@@ -36,6 +36,7 @@ DB_PORT="${DB_PORT:-5432}"
 POSTGRES_SUPERUSER="${POSTGRES_SUPERUSER:-postgres}"
 GUNICORN_WORKERS="${GUNICORN_WORKERS:-3}"
 GUNICORN_BIND="${GUNICORN_BIND:-127.0.0.1:8000}"
+GUNICORN_TIMEOUT_SECONDS="${GUNICORN_TIMEOUT_SECONDS:-180}"
 PGVECTOR_VERSION="${PGVECTOR_VERSION:-v0.8.0}"
 LETSENCRYPT_EMAIL="${LETSENCRYPT_EMAIL:-}"
 ALLOW_INSECURE_HTTP="${ALLOW_INSECURE_HTTP:-0}"
@@ -215,6 +216,9 @@ load_existing_runtime_settings() {
         current="$(read_env_value "EMPLOYER_PASSWORD_HASH")"
         [[ -n "$current" ]] && EMPLOYER_PASSWORD_HASH_INPUT="$current"
     fi
+
+    current="$(read_env_value "GUNICORN_TIMEOUT_SECONDS")"
+    [[ -n "$current" ]] && GUNICORN_TIMEOUT_SECONDS="$current"
 }
 
 ensure_db_password() {
@@ -410,6 +414,7 @@ prepare_env_file() {
     upsert_env "SESSION_COOKIE_SECURE" "$session_cookie_secure"
     upsert_env "CORS_ORIGINS" "${public_scheme}://${DOMAIN},${public_scheme}://www.${DOMAIN}"
     upsert_env "AUTO_REINDEX_ON_STARTUP" "false"
+    upsert_env "GUNICORN_TIMEOUT_SECONDS" "$GUNICORN_TIMEOUT_SECONDS"
     upsert_env "AUTH_USERNAME" "$AUTH_USERNAME_INPUT"
     upsert_env "EMPLOYER_USERNAME" "$EMPLOYER_USERNAME_INPUT"
 
@@ -494,6 +499,7 @@ render_template() {
         -e "s|__SECRETS_ENV_FILE__|$(escape_sed "$SECRETS_ENV_FILE")|g" \
         -e "s|__GUNICORN_WORKERS__|$(escape_sed "$GUNICORN_WORKERS")|g" \
         -e "s|__GUNICORN_BIND__|$(escape_sed "$GUNICORN_BIND")|g" \
+        -e "s|__GUNICORN_TIMEOUT_SECONDS__|$(escape_sed "$GUNICORN_TIMEOUT_SECONDS")|g" \
         -e "s|__WEB_ROOT__|$(escape_sed "$WEB_ROOT")|g" \
         -e "s|__DOMAIN__|$(escape_sed "$DOMAIN")|g" \
         -e "s|__TLS_CERT_PATH__|$(escape_sed "$TLS_CERT_PATH")|g" \

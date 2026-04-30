@@ -1,11 +1,13 @@
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from PIL import Image
 
-from src.heizlast import MAX_VISION_IMAGE_BYTES, calculate_project
+from src.heizlast import MAX_VISION_IMAGE_BYTES, VisionImage, analyze_plan, calculate_project
 from src.heizlast import _merge_room_candidates, _pil_to_vision_image, _render_pdf, _to_float, _vision_batches
+from src.mammouth import MammouthAPIError
 
 
 class HeatLoadCalculationTest(unittest.TestCase):
@@ -214,6 +216,43 @@ class HeatLoadCalculationTest(unittest.TestCase):
         with patch("src.heizlast.pdfium.PdfDocument", side_effect=Exception("broken pdf")):
             with self.assertRaisesRegex(ValueError, "PDF konnte nicht gelesen"):
                 _render_pdf(Path("broken.pdf"), "broken.pdf")
+
+    def test_analyze_plan_falls_back_on_transient_gateway_error(self):
+        project = {
+            "id": "hl_1",
+            "username": "heizlast",
+            "title": "Test",
+            "building": {"project_name": "Test"},
+            "rooms": [],
+            "manual_context": "",
+            "rag_context": "",
+            "selected_model": "gemini-3.1-pro-preview",
+            "plan_files": [],
+            "extraction": {},
+        }
+        image = VisionImage("Plan, Seite 1", "data:image/jpeg;base64,AA==", 2, 100, 100)
+
+        with (
+            patch("src.heizlast.get_project", return_value=project),
+            patch("src.heizlast.get_settings", return_value=SimpleNamespace(mammouth_vision_model="gpt-4o")),
+            patch("src.heizlast._save_plan_uploads", return_value=([{"file": "plan.pdf"}], [image], [], [])),
+            patch("src.heizlast._replace_project", side_effect=lambda username, next_project: next_project),
+            patch(
+                "src.heizlast._analyze_vision_batch",
+                side_effect=[MammouthAPIError(502, "bad gateway", transient=True), ("{}", {"rooms": []})],
+            ) as analyze_batch,
+        ):
+            result = analyze_plan(
+                "heizlast",
+                "hl_1",
+                [object()],
+                selected_model="gemini-3.1-pro-preview",
+            )
+
+        self.assertEqual(analyze_batch.call_args_list[0].args[4], "gemini-3.1-pro-preview")
+        self.assertEqual(analyze_batch.call_args_list[1].args[4], "gpt-4o")
+        self.assertEqual(result["selected_model"], "gpt-4o")
+        self.assertTrue(any("vorübergehend nicht erreichbar" in note for note in result["extraction"]["notes"]))
 
 
 if __name__ == "__main__":

@@ -9,12 +9,12 @@ const ROLE_LABELS = {
   heizlast: "Heizlastberechnung",
 };
 const HEATLOAD_MODEL_PREFERENCES = [
+  "gpt-4o",
   "gemini-3.1-pro-preview",
   "claude-opus-4-6",
   "gpt-5.2",
   "gpt-5.4",
   "gpt-5.5",
-  "gpt-4o",
 ];
 
 function roleLabel(role) {
@@ -125,17 +125,17 @@ function BuildingForm({ project, onChange }) {
   }
 
   return (
-    <Section title="Gebaeudedaten">
+    <Section title="Gebäudedaten">
       <div className="heat-form-grid">
         <TextField label="Projekt" value={building.project_name} onChange={(value) => update("project_name", value)} />
         <TextField label="Kunde" value={building.customer} onChange={(value) => update("customer", value)} />
         <TextField label="Adresse" value={building.address} onChange={(value) => update("address", value)} />
-        <NumberField label="Aussentemperatur" value={building.outside_temperature_c} unit="C" onChange={(value) => update("outside_temperature_c", value)} />
+        <NumberField label="Außentemperatur" value={building.outside_temperature_c} unit="C" onChange={(value) => update("outside_temperature_c", value)} />
         <NumberField label="Jahresmittel" value={building.annual_mean_temperature_c} unit="C" onChange={(value) => update("annual_mean_temperature_c", value)} />
-        <NumberField label="Waermebrueckenzuschlag" value={building.thermal_bridge_u} unit="W/m2K" onChange={(value) => update("thermal_bridge_u", value)} />
+        <NumberField label="Wärmebrückenzuschlag" value={building.thermal_bridge_u} unit="W/m2K" onChange={(value) => update("thermal_bridge_u", value)} />
         <NumberField label="n50" value={building.n50_h} unit="1/h" onChange={(value) => update("n50_h", value)} />
         <NumberField label="Abschirmung e" value={building.shielding_coefficient} onChange={(value) => update("shielding_coefficient", value)} />
-        <NumberField label="Hoehenkorrektur" value={building.height_correction} onChange={(value) => update("height_correction", value)} />
+        <NumberField label="Höhenkorrektur" value={building.height_correction} onChange={(value) => update("height_correction", value)} />
         <NumberField label="Erdreichfaktor" value={building.ground_reduction_factor} onChange={(value) => update("ground_reduction_factor", value)} />
         <label className="heat-toggle">
           <input
@@ -143,7 +143,7 @@ function BuildingForm({ project, onChange }) {
             checked={Boolean(building.ventilation_enabled)}
             onChange={(event) => update("ventilation_enabled", event.target.checked)}
           />
-          <span>Lueftungswaermeverlust berechnen</span>
+          <span>Lüftungswärmeverlust berechnen</span>
         </label>
       </div>
     </Section>
@@ -179,8 +179,8 @@ function ComponentEditor({ component, onChange, onDelete }) {
         </select>
       </label>
       <NumberField label="Breite" value={component.width_m} unit="m" onChange={(value) => update("width_m", value)} />
-      <NumberField label="Hoehe/Laenge" value={component.height_m} unit="m" onChange={(value) => update("height_m", value)} />
-      <NumberField label="Flaeche" value={component.area_m2} unit="m2" onChange={(value) => update("area_m2", value)} />
+      <NumberField label="Höhe/Länge" value={component.height_m} unit="m" onChange={(value) => update("height_m", value)} />
+      <NumberField label="Fläche" value={component.area_m2} unit="m2" onChange={(value) => update("area_m2", value)} />
       <NumberField label="Abzug" value={component.deduction_area_m2} unit="m2" onChange={(value) => update("deduction_area_m2", value)} />
       <NumberField label="U-Wert" value={component.u_value} unit="W/m2K" onChange={(value) => update("u_value", value)} />
       <NumberField label="DeltaU" value={component.thermal_bridge_u} unit="W/m2K" onChange={(value) => update("thermal_bridge_u", value)} />
@@ -250,16 +250,16 @@ function RoomEditor({ room, result, onChange, onDelete }) {
         <TextField label="Bezeichnung" value={room.name} onChange={(value) => update("name", value)} />
         <NumberField label="Innentemperatur" value={room.indoor_temperature_c} unit="C" onChange={(value) => update("indoor_temperature_c", value)} />
         <NumberField label="Breite" value={room.width_m} unit="m" onChange={(value) => update("width_m", value)} />
-        <NumberField label="Laenge" value={room.length_m} unit="m" onChange={(value) => update("length_m", value)} />
-        <NumberField label="Flaeche" value={room.area_m2} unit="m2" onChange={(value) => update("area_m2", value)} />
-        <NumberField label="Hoehe" value={room.height_m} unit="m" onChange={(value) => update("height_m", value)} />
+        <NumberField label="Länge" value={room.length_m} unit="m" onChange={(value) => update("length_m", value)} />
+        <NumberField label="Fläche" value={room.area_m2} unit="m2" onChange={(value) => update("area_m2", value)} />
+        <NumberField label="Höhe" value={room.height_m} unit="m" onChange={(value) => update("height_m", value)} />
         <NumberField label="Volumen" value={room.volume_m3} unit="m3" onChange={(value) => update("volume_m3", value)} />
         <NumberField label="Mindestluftwechsel" value={room.min_air_change_h} unit="1/h" onChange={(value) => update("min_air_change_h", value)} />
       </div>
 
       <div className="heat-result-strip">
         <span>Transmission {formatWatts(result?.transmission_w)}</span>
-        <span>Lueftung {formatWatts(result?.ventilation?.heat_loss_w)}</span>
+        <span>Lüftung {formatWatts(result?.ventilation?.heat_loss_w)}</span>
         <span>{formatNumber(result?.specific_w_m2)} W/m2</span>
         <span>{formatNumber(result?.specific_w_m3)} W/m3</span>
       </div>
@@ -275,7 +275,7 @@ function RoomEditor({ room, result, onChange, onDelete }) {
         ))}
       </div>
       <button type="button" className="secondary-button heat-add-button" onClick={addComponent}>
-        Bauteil hinzufuegen
+        Bauteil hinzufügen
       </button>
     </article>
   );
@@ -287,11 +287,11 @@ function ContextPanel({ project, onChange }) {
   return (
     <Section title="Zusatzkontext">
       <label className="heat-field full">
-        <span>Kontext fuer Bauplananalyse</span>
+        <span>Kontext für Bauplananalyse</span>
         <textarea
           rows="7"
           value={contextValue}
-          placeholder="Hinweise zu Gebaeude, U-Werten, Norm-Aussentemperatur, Raumhoehen oder Annahmen fuer die Analyse."
+          placeholder="Hinweise zu Gebäude, U-Werten, Norm-Außentemperatur, Raumhöhen oder Annahmen für die Analyse."
           onChange={(event) => onChange({ ...project, manual_context: event.target.value, rag_context: "" })}
         />
       </label>
@@ -325,7 +325,7 @@ function CalculationReport({ project }) {
           <strong>{formatWatts(summary.transmission_w)}</strong>
         </div>
         <div>
-          <span>Lueftung</span>
+          <span>Lüftung</span>
           <strong>{formatWatts(summary.ventilation_w)}</strong>
         </div>
         <div>
@@ -357,7 +357,7 @@ function CalculationReport({ project }) {
         ))}
         {!calculation.rooms?.length ? (
           <div className="heat-report-row">
-            <span>Keine Raeume fuer die Berechnung vorhanden.</span>
+            <span>Keine Räume für die Berechnung vorhanden.</span>
             <span>0 W</span>
             <span>0 W</span>
             <span>0 W</span>
@@ -372,7 +372,7 @@ function CalculationReport({ project }) {
             <h3>{room.floor ? `${room.floor} - ` : ""}{room.name}</h3>
             <p>
               Raumtemperatur {formatNumber(room.indoor_temperature_c)} C,
-              Aussentemperatur {formatNumber(outsideTemperature)} C
+              Außentemperatur {formatNumber(outsideTemperature)} C
             </p>
             <div className="heat-step-list">
               {(room.components || []).map((component, index) => (
@@ -386,15 +386,15 @@ function CalculationReport({ project }) {
               {!room.components?.length ? (
                 <div className="heat-step">
                   <strong>Keine Bauteile</strong>
-                  <code>Phi_T = 0 W, weil fuer diesen Raum keine Bauteilflaechen vorliegen.</code>
+                  <code>Phi_T = 0 W, weil für diesen Raum keine Bauteilflächen vorliegen.</code>
                 </div>
               ) : null}
               <div className="heat-step">
-                <strong>Lueftung</strong>
+                <strong>Lüftung</strong>
                 <code>
                   {room.ventilation?.enabled
                     ? `Phi_V = 0,34 * ${formatNumber(room.ventilation.thermal_flow_m3h, 2)} m3/h * (${formatNumber(room.indoor_temperature_c)} - ${formatNumber(outsideTemperature)}) K = ${formatWatts(room.ventilation.heat_loss_w)}`
-                    : "Phi_V = 0 W, Lueftungswaermeverlust deaktiviert"}
+                    : "Phi_V = 0 W, Lüftungswärmeverlust deaktiviert"}
                 </code>
               </div>
               <div className="heat-step total">
@@ -509,7 +509,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     if (!project) {
       return;
     }
-    const confirmed = window.confirm(`Projekt "${project.title}" wirklich loeschen?`);
+    const confirmed = window.confirm(`Projekt "${project.title}" wirklich löschen?`);
     if (!confirmed) {
       return;
     }
@@ -622,7 +622,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
               onClick={() => selectProject(entry.id)}
             >
               <strong>{entry.title}</strong>
-              <span>{entry.room_count} Raeume | {formatWatts(entry.norm_heat_load_w)}</span>
+              <span>{entry.room_count} Räume | {formatWatts(entry.norm_heat_load_w)}</span>
             </button>
           ))}
           {!projects.length && !loading ? <p className="muted">Noch kein Heizlast-Projekt vorhanden.</p> : null}
@@ -657,7 +657,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
             </label>
             <label className={`heat-file-button${uploading ? " loading" : ""}`}>
               <span className="heat-file-icon" aria-hidden="true">{uploading ? "..." : "PDF"}</span>
-              <span>{uploading ? "Analyse laeuft..." : "Bauplan auslesen"}</span>
+              <span>{uploading ? "Analyse läuft..." : "Bauplan einlesen"}</span>
               <input
                 type="file"
                 multiple
@@ -673,7 +673,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
               {saving ? "Speichert..." : "Berechnung speichern"}
             </button>
             <button type="button" className="danger-button" onClick={deleteProject} disabled={!project || saving}>
-              Projekt loeschen
+              Projekt löschen
             </button>
           </div>
         </header>
@@ -683,7 +683,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
 
         {!loading && !project ? (
           <div className="empty-state">
-            <p>Lege ein Projekt an, lade einen Bauplan hoch und pruefe danach die automatisch ausgefuellten Werte.</p>
+            <p>Lege ein Projekt an, lade einen Bauplan hoch und prüfe danach die automatisch ausgefüllten Werte.</p>
           </div>
         ) : null}
 
@@ -693,10 +693,10 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
             <ContextPanel project={project} onChange={setProject} />
 
             <Section
-              title="Raeume und Bauteile"
+              title="Räume und Bauteile"
               actions={
                 <button type="button" className="secondary-button" onClick={addRoom}>
-                  Raum hinzufuegen
+                  Raum hinzufügen
                 </button>
               }
             >
@@ -710,7 +710,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
                     onDelete={() => removeRoom(room.id)}
                   />
                 ))}
-                {!project.rooms?.length ? <p className="muted">Noch keine Raeume erkannt oder angelegt.</p> : null}
+                {!project.rooms?.length ? <p className="muted">Noch keine Räume erkannt oder angelegt.</p> : null}
               </div>
             </Section>
 

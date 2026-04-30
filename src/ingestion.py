@@ -472,7 +472,7 @@ def reset_embedding_index() -> dict:
 
     payload = {
         "ok": True,
-        "message": "Der Embedding-Index wurde geloescht. Die Quelldateien bleiben erhalten.",
+        "message": "Der Embedding-Index wurde gelöscht. Die Quelldateien bleiben erhalten.",
         "reset_at": datetime.now(timezone.utc).isoformat(),
         "document_count": document_count,
         "chunk_count": 0,
@@ -554,7 +554,7 @@ def reset_rag_state(remove_files: bool = True) -> dict:
 
     payload = {
         "ok": True,
-        "message": "Die Wissensbasis wurde komplett zurueckgesetzt.",
+        "message": "Die Wissensbasis wurde komplett zurückgesetzt.",
         "reset_at": datetime.now(timezone.utc).isoformat(),
         "document_count": 0,
         "chunk_count": 0,

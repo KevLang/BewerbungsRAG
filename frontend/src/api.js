@@ -18,7 +18,12 @@ async function request(path, options = {}) {
 
   if (!response.ok) {
     const readableText = textPayload.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    const error = new Error(payload?.error || readableText || `Request failed with status ${response.status}`);
+    const genericServerError = /^(?:\d+\s+)?Internal Server Error(?:\s+(?:\d+\s+)?Internal Server Error)?/i;
+    const fallbackMessage =
+      response.status >= 500 && genericServerError.test(readableText)
+        ? `Serverfehler (${response.status}). Prüfe die Server-Logs für Details.`
+        : readableText || `Request failed with status ${response.status}`;
+    const error = new Error(payload?.error || fallbackMessage);
     error.status = response.status;
     error.payload = payload;
     throw error;

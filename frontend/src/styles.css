@@ -1198,6 +1198,13 @@ button:disabled {
   justify-content: flex-end;
 }
 
+.heat-toolbar-actions > button,
+.heat-file-button {
+  align-self: flex-end;
+  height: 45px;
+  min-height: 45px;
+}
+
 .heat-model-field {
   display: grid;
   gap: 5px;
@@ -1224,8 +1231,7 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  min-height: 45px;
-  padding: 11px 16px;
+  padding: 10px 16px;
   border: 1px solid rgba(15, 118, 110, 0.22);
   border-radius: 10px;
   background: linear-gradient(135deg, #0f766e 0%, #138f84 55%, #1a73e8 100%);
