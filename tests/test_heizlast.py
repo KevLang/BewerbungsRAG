@@ -256,6 +256,7 @@ class HeatLoadCalculationTest(unittest.TestCase):
             patch("src.heizlast.get_settings", return_value=SimpleNamespace(mammouth_vision_model="gpt-4o")),
             patch("src.heizlast._save_plan_uploads", return_value=([{"file": "plan.pdf"}], [image], [], [])),
             patch("src.heizlast._replace_project", side_effect=lambda username, next_project: next_project),
+            patch("src.heizlast.resolve_heatload_model_id", side_effect=lambda requested: requested),
             patch(
                 "src.heizlast._analyze_vision_batch",
                 side_effect=[MammouthAPIError(502, "bad gateway", transient=True), ("{}", {"rooms": []})],

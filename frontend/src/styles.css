@@ -1282,6 +1282,22 @@ button:disabled {
   justify-content: space-between;
 }
 
+.heat-subsection {
+  display: grid;
+  gap: 10px;
+}
+
+.heat-subsection + .heat-subsection {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.heat-subsection h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  letter-spacing: 0;
+}
+
 .heat-form-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(150px, 1fr));
@@ -1480,6 +1496,206 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.heat-print-document {
+  display: grid;
+  gap: 16px;
+}
+
+.heat-print-page {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.heat-cover-page {
+  min-height: 680px;
+  align-content: space-between;
+}
+
+.heat-cover-sender,
+.heat-cover-title,
+.heat-cover-object,
+.heat-disclaimer,
+.heat-print-notes {
+  display: grid;
+  gap: 8px;
+}
+
+.heat-cover-sender span,
+.heat-cover-object span,
+.heat-print-header span {
+  color: var(--muted);
+}
+
+.heat-cover-title p,
+.heat-cover-title h1,
+.heat-cover-object p,
+.heat-disclaimer p,
+.heat-disclaimer h2,
+.heat-print-block h3 {
+  margin: 0;
+}
+
+.heat-cover-title h1 {
+  font-size: 2rem;
+}
+
+.heat-signature-line {
+  margin-top: 34px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.heat-print-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #111827;
+  font-size: 0.9rem;
+}
+
+.heat-print-header > div {
+  display: grid;
+  gap: 3px;
+}
+
+.heat-print-header > div:last-child {
+  text-align: right;
+}
+
+.heat-print-section-title {
+  padding: 6px 8px;
+  background: #111827;
+  color: #ffffff;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.heat-print-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.heat-print-grid.two {
+  grid-template-columns: repeat(2, minmax(260px, 1fr));
+}
+
+.heat-print-block {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fbfdff;
+}
+
+.heat-print-final {
+  border-color: #0f766e;
+  background: #ecfdf5;
+}
+
+.heat-print-fields {
+  display: grid;
+}
+
+.heat-print-field-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.3fr) minmax(54px, 0.5fr) minmax(90px, 0.8fr);
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid #e5e7eb;
+  align-items: baseline;
+}
+
+.heat-print-field-row:first-child {
+  border-top: 0;
+}
+
+.heat-print-field-row small {
+  color: var(--muted);
+}
+
+.heat-print-field-row strong {
+  text-align: right;
+}
+
+.heat-print-room-head {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.heat-print-room-head div {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.heat-print-room-head span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.heat-print-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #ffffff;
+}
+
+.heat-print-table th,
+.heat-print-table td {
+  border: 1px solid #d6dde7;
+  padding: 5px 6px;
+  text-align: right;
+  vertical-align: top;
+}
+
+.heat-print-table th:first-child,
+.heat-print-table td:first-child,
+.heat-print-table th:nth-child(2),
+.heat-print-table td:nth-child(2) {
+  text-align: left;
+}
+
+.heat-print-table th {
+  color: #111827;
+  background: #eef2f7;
+  font-weight: 800;
+}
+
+.heat-component-table {
+  font-size: 0.72rem;
+}
+
+.heat-room-summary-table {
+  font-size: 0.82rem;
+}
+
+.heat-print-result-box {
+  padding: 10px;
+  border: 2px solid #111827;
+  border-radius: 6px;
+}
+
+.heat-print-notes {
+  padding: 10px;
+  border: 1px solid #f0d58c;
+  border-radius: 6px;
+  background: #fff8e1;
+}
+
+.heat-print-notes p {
+  margin: 0;
+}
+
 .heat-step {
   display: grid;
   gap: 5px;
@@ -1563,6 +1779,11 @@ button:disabled {
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
   body {
     background: #fff;
   }
@@ -1584,5 +1805,67 @@ button:disabled {
   .heat-section {
     border: 0;
     box-shadow: none;
+  }
+
+  .heat-print-area {
+    padding: 0;
+  }
+
+  .heat-print-document {
+    gap: 0;
+  }
+
+  .heat-print-page {
+    min-height: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .heat-print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .heat-cover-page {
+    min-height: 260mm;
+  }
+
+  .heat-print-grid,
+  .heat-print-grid.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .heat-print-block,
+  .heat-print-room-head div,
+  .heat-print-result-box {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .heat-print-header,
+  .heat-print-section-title,
+  .heat-print-block,
+  .heat-print-room-head div,
+  .heat-print-result-box {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .heat-component-table {
+    font-size: 6.8pt;
+  }
+
+  .heat-print-table th,
+  .heat-print-table td {
+    padding: 3px 4px;
+  }
+
+  .heat-print-field-row {
+    grid-template-columns: minmax(100px, 1.3fr) minmax(44px, 0.5fr) minmax(72px, 0.8fr);
+    padding: 3px 0;
   }
 }

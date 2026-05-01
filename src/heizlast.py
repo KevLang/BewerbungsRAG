@@ -27,7 +27,7 @@ from werkzeug.utils import secure_filename
 from src.config import get_settings
 from src.database import get_state, set_state
 from src.mammouth import MammouthAPIError, MammouthClient
-from src.model_catalog import preferred_heatload_model_id
+from src.model_catalog import resolve_heatload_model_id
 from src.tools import hybrid_search
 
 
@@ -84,20 +84,42 @@ class PdfTextItem:
 
 DEFAULT_BUILDING = {
     "project_name": "Neue Heizlastberechnung",
+    "project_number": "",
     "customer": "",
+    "contact_person": "",
     "address": "",
+    "postal_code": "",
+    "city": "",
     "calculation_date": "",
+    "building_length_m": None,
+    "building_width_m": None,
+    "building_height_m": None,
+    "number_of_storeys": None,
+    "gross_floor_area_m2": None,
+    "envelope_area_m2": None,
+    "external_volume_m3": None,
+    "internal_volume_m3": None,
+    "design_inside_temperature_c": 20.0,
     "outside_temperature_c": -13.7,
     "annual_mean_temperature_c": 8.8,
     "thermal_bridge_u": 0.10,
     "ventilation_enabled": False,
     "building_type": "single_family",
+    "api_building_type": 1,
+    "construction_type": "massive",
+    "age_class": 8,
     "airtightness": "medium",
+    "air_tightness": 2,
     "n50_h": 6.0,
     "shielding_class": "normal",
     "shielding_coefficient": 0.02,
     "height_correction": 1.0,
+    "thermal_capacity_wh_m3k": 50.0,
+    "ground_depth_m": None,
+    "groundwater_depth_m": 5.0,
+    "ground_perimeter_m": None,
     "ground_reduction_factor": 0.33,
+    "ground_annual_variation_factor": GROUND_ANNUAL_VARIATION_FACTOR,
     "groundwater_factor": 1.0,
 }
 
@@ -184,6 +206,13 @@ def _optional_float(value: Any) -> float | None:
     if value is None or value == "":
         return None
     return _to_float(value)
+
+
+def _to_int(value: Any, default: int = 0) -> int:
+    optional = _optional_float(value)
+    if optional is None:
+        return default
+    return int(round(optional))
 
 
 def _round(value: float, digits: int = 2) -> float:
@@ -283,6 +312,56 @@ def _room_type_from_name(name: str) -> str:
     return "Raum"
 
 
+def _api_room_type(room: dict) -> int:
+    explicit = _to_int(room.get("api_room_type"), 0)
+    if explicit in {1, 2, 3, 4, 5}:
+        return explicit
+
+    haystack = _normalized_name(f"{room.get('name', '')} {room.get('room_type', '')}")
+    if "bad" in haystack or "dusche" in haystack:
+        return 3
+    if "kueche" in haystack or "kuche" in haystack:
+        return 2
+    if "wc" in haystack or "flur" in haystack or "treppe" in haystack or "abstell" in haystack:
+        return 5
+    if "innenliegend" in haystack or "fensterlos" in haystack:
+        return 4
+    if any(marker in haystack for marker in ["wohnen", "essen", "schlafen", "kind", "buero", "buro"]):
+        return 1
+    return 5
+
+
+def _wall_orientation_count(components: list[dict], component_types: set[str]) -> int:
+    orientations = {
+        str(component.get("orientation") or "").strip().upper()
+        for component in components
+        if str(component.get("type") or "").upper() in component_types and str(component.get("orientation") or "").strip()
+    }
+    if orientations:
+        return len(orientations)
+    return sum(1 for component in components if str(component.get("type") or "").upper() in component_types)
+
+
+def _floor_adjacency(room: dict) -> str:
+    value = str(room.get("floor_adjacency") or "").strip().lower()
+    if value in {"unheated", "heated", "ground"}:
+        return value
+    floor = _normalized_name(room.get("floor"))
+    if "untergeschoss" in floor or "keller" in floor:
+        return "ground"
+    return "heated"
+
+
+def _ceiling_adjacency(room: dict) -> str:
+    value = str(room.get("ceiling_adjacency") or "").strip().lower()
+    if value in {"unheated", "heated", "outside"}:
+        return value
+    floor = _normalized_name(room.get("floor"))
+    if "obergeschoss" in floor or "dachgeschoss" in floor or "dg" in floor:
+        return "outside"
+    return "heated"
+
+
 def _component_defaults(component_type: str) -> dict:
     return COMPONENT_TYPE_DEFAULTS.get(str(component_type or "").upper(), {})
 
@@ -299,6 +378,9 @@ def _normalize_component(component: dict, building: dict) -> dict:
         "type": component_type,
         "label": component.get("label") or defaults.get("label") or component_type,
         "count": _to_float(component.get("count"), 1.0) or 1.0,
+        "area_mode": str(component.get("area_mode") or "direct"),
+        "predefined_thermal_transmittance_id": _to_int(component.get("predefined_thermal_transmittance_id"), 0),
+        "additional_insulation_cm": _to_int(component.get("additional_insulation_cm"), 0),
         "width_m": _optional_float(component.get("width_m")),
         "height_m": _optional_float(component.get("height_m")),
         "gross_area_m2": _optional_float(component.get("gross_area_m2")),
@@ -328,6 +410,25 @@ def _normalize_room(room: dict, building: dict) -> dict:
     volume = _optional_float(room.get("volume_m3"))
     if volume is None and area is not None:
         volume = area * height
+    components = [
+        _normalize_component(component, building)
+        for component in room.get("components", [])
+        if isinstance(component, dict)
+    ]
+    construction_type = str(room.get("construction_type") or building.get("construction_type") or "massive")
+    age_class = _to_int(room.get("age_class"), _to_int(building.get("age_class"), 8))
+    explicit_exterior_walls = _optional_float(room.get("number_of_exterior_walls"))
+    explicit_interior_walls = _optional_float(room.get("number_of_interior_walls"))
+    exterior_walls = (
+        min(max(int(round(explicit_exterior_walls)), 1), 4)
+        if explicit_exterior_walls is not None
+        else min(max(_wall_orientation_count(components, {"AW", "AF", "AT"}), 1), 4)
+    )
+    interior_walls = (
+        min(max(int(round(explicit_interior_walls)), 0), 2)
+        if explicit_interior_walls is not None
+        else min(_wall_orientation_count(components, {"IW", "IT"}), 2)
+    )
 
     return {
         "id": room.get("id") or _new_id("raum"),
@@ -335,6 +436,13 @@ def _normalize_room(room: dict, building: dict) -> dict:
         "room_number": str(room.get("room_number") or ""),
         "name": str(room.get("name") or "Raum"),
         "room_type": str(room.get("room_type") or ""),
+        "api_room_type": _api_room_type(room),
+        "construction_type": construction_type,
+        "age_class": age_class,
+        "number_of_exterior_walls": exterior_walls,
+        "number_of_interior_walls": interior_walls,
+        "floor_adjacency": _floor_adjacency(room),
+        "ceiling_adjacency": _ceiling_adjacency(room),
         "indoor_temperature_c": _room_temperature(room),
         "width_m": width,
         "length_m": length,
@@ -346,11 +454,7 @@ def _normalize_room(room: dict, building: dict) -> dict:
         "mechanical_exhaust_m3h": _to_float(room.get("mechanical_exhaust_m3h"), 0.0),
         "supply_temperature_c": _optional_float(room.get("supply_temperature_c")),
         "additional_heatup_w": _to_float(room.get("additional_heatup_w"), 0.0),
-        "components": [
-            _normalize_component(component, building)
-            for component in room.get("components", [])
-            if isinstance(component, dict)
-        ],
+        "components": components,
     }
 
 
@@ -496,8 +600,11 @@ def calculate_project(project: dict) -> dict:
     totals = {
         "area_m2": 0.0,
         "volume_m3": 0.0,
+        "envelope_area_m2": 0.0,
         "transmission_w": 0.0,
+        "transmission_coefficient_wk": 0.0,
         "ventilation_w": 0.0,
+        "ventilation_coefficient_wk": 0.0,
         "additional_heatup_w": 0.0,
         "standard_heat_load_w": 0.0,
         "norm_heat_load_w": 0.0,
@@ -528,8 +635,23 @@ def calculate_project(project: dict) -> dict:
                 {
                     "component_id": component.get("id"),
                     "label": component.get("label") or component.get("type"),
+                    "orientation": component.get("orientation"),
+                    "type": component.get("type"),
                     "boundary": boundary,
+                    "width_m": _optional_float(component.get("width_m")),
+                    "height_m": _optional_float(component.get("height_m")),
+                    "gross_area_m2": _optional_float(component.get("gross_area_m2")),
+                    "deduction_area_m2": _round(_to_float(component.get("deduction_area_m2"), 0.0)),
                     "area_m2": _round(area),
+                    "u_value": _round(_to_float(component.get("u_value"), 0.0)),
+                    "thermal_bridge_u": _round(bridge),
+                    "adjacent_temperature_c": _optional_float(component.get("adjacent_temperature_c")),
+                    "area_mode": component.get("area_mode") or "direct",
+                    "predefined_thermal_transmittance_id": _to_int(
+                        component.get("predefined_thermal_transmittance_id"),
+                        0,
+                    ),
+                    "additional_insulation_cm": _to_int(component.get("additional_insulation_cm"), 0),
                     "corrected_u_w_m2k": _round(corrected_u),
                     "temperature_factor": _round(factor, 3),
                     "heat_loss_coefficient_wk": _round(h_value),
@@ -567,8 +689,15 @@ def calculate_project(project: dict) -> dict:
 
         totals["area_m2"] += area
         totals["volume_m3"] += volume
+        totals["envelope_area_m2"] += sum(
+            _component_area(component)
+            for component in room.get("components", [])
+            if component.get("boundary") in {"outside", "unheated", "ground"}
+        )
         totals["transmission_w"] += transmission_w
+        totals["transmission_coefficient_wk"] += coefficient_wk
         totals["ventilation_w"] += ventilation["heat_loss_w"]
+        totals["ventilation_coefficient_wk"] += ventilation["heat_loss_coefficient_wk"]
         totals["additional_heatup_w"] += max(additional, 0.0)
         for key, value in boundary_totals.items():
             totals["transmission_by_boundary"][key] = totals["transmission_by_boundary"].get(key, 0.0) + value
@@ -593,8 +722,23 @@ def calculate_project(project: dict) -> dict:
         "summary": {
             "area_m2": _round(totals["area_m2"]),
             "volume_m3": _round(totals["volume_m3"]),
+            "internal_volume_m3": _round(
+                _to_float(building.get("internal_volume_m3"), totals["volume_m3"]),
+            ),
+            "external_volume_m3": _round(
+                _to_float(building.get("external_volume_m3"), totals["volume_m3"]),
+            ),
+            "envelope_area_m2": _round(
+                _to_float(building.get("envelope_area_m2"), totals["envelope_area_m2"]),
+            ),
             "transmission_w": _round(totals["transmission_w"], 0),
+            "transmission_coefficient_wk": _round(totals["transmission_coefficient_wk"], 0),
             "ventilation_w": _round(totals["ventilation_w"], 0),
+            "ventilation_coefficient_wk": _round(totals["ventilation_coefficient_wk"], 0),
+            "heat_loss_coefficient_wk": _round(
+                totals["transmission_coefficient_wk"] + totals["ventilation_coefficient_wk"],
+                0,
+            ),
             "additional_heatup_w": _round(totals["additional_heatup_w"], 0),
             "standard_heat_load_w": _round(totals["standard_heat_load_w"], 0),
             "norm_heat_load_w": _round(totals["norm_heat_load_w"], 0),
@@ -1163,6 +1307,9 @@ def _extraction_prompt(
         "Extrahiere alle sicher erkennbaren Werte und gib ausschließlich JSON zurück. "
         "Schätze keine Werte, wenn sie nicht im Plan oder Kontext stehen. "
         "Nutze Meter, Quadratmeter, Kubikmeter, Grad Celsius und W/(m2K). "
+        "Fuelle, soweit sicher erkennbar, auch die Pflichtfelder der vereinfachten DIN/TS-12831-Heizlast: "
+        "Gebaeudevolumen, Auslegungsinnentemperatur, Auslegungsaußentemperatur oder PLZ, Luftdichtheit, "
+        "Raumtyp, Anzahl Außen-/Innenwaende, Grundflaeche, Raumhoehe, Boden-/Deckenangrenzung und Bauteilflaechen. "
         "Bei M 1:100 gilt: 1 cm im Plan entspricht 1 m real. "
         "Wenn Raumflächen im Plan stehen, übernimm diese bevorzugt. "
         "Wenn nur Maßketten erkennbar sind, nutze sie zur Flächenermittlung. "
@@ -1176,16 +1323,28 @@ def _extraction_prompt(
         "JSON-Schema:\n"
         "{\n"
         "  \"title\": string,\n"
-        "  \"building\": {\"project_name\": string, \"customer\": string, \"address\": string, "
-        "\"outside_temperature_c\": number, \"annual_mean_temperature_c\": number, "
-        "\"thermal_bridge_u\": number, \"ventilation_enabled\": boolean},\n"
+        "  \"building\": {\"project_name\": string, \"project_number\": string, \"customer\": string, "
+        "\"contact_person\": string, \"address\": string, \"postal_code\": string, \"city\": string, "
+        "\"calculation_date\": string, \"building_length_m\": number, \"building_width_m\": number, "
+        "\"building_height_m\": number, \"number_of_storeys\": number, \"gross_floor_area_m2\": number, "
+        "\"envelope_area_m2\": number, \"external_volume_m3\": number, \"internal_volume_m3\": number, "
+        "\"design_inside_temperature_c\": number, \"outside_temperature_c\": number, "
+        "\"annual_mean_temperature_c\": number, \"thermal_bridge_u\": number, \"ventilation_enabled\": boolean, "
+        "\"air_tightness\": 1|2|3, \"construction_type\": \"massive|timber\", "
+        "\"age_class\": 1|2|3|4|5|6|7|8, \"ground_depth_m\": number, "
+        "\"groundwater_depth_m\": number, \"ground_perimeter_m\": number},\n"
         "  \"rooms\": [{\"floor\": string, \"room_number\": string, \"name\": string, "
-        "\"room_type\": string, \"indoor_temperature_c\": number, \"width_m\": number, "
+        "\"room_type\": string, \"api_room_type\": 1|2|3|4|5, \"construction_type\": \"massive|timber\", "
+        "\"age_class\": 1|2|3|4|5|6|7|8, \"number_of_exterior_walls\": number, "
+        "\"number_of_interior_walls\": number, \"floor_adjacency\": \"unheated|heated|ground\", "
+        "\"ceiling_adjacency\": \"unheated|heated|outside\", \"indoor_temperature_c\": number, \"width_m\": number, "
         "\"length_m\": number, \"area_m2\": number, \"height_m\": number, "
         "\"volume_m3\": number, \"min_air_change_h\": number, \"components\": ["
         "{\"orientation\": string, \"type\": \"AW|AF|AT|DA|DE|FB|BE|IW|IT\", "
         "\"width_m\": number, \"height_m\": number, \"gross_area_m2\": number, "
         "\"deduction_area_m2\": number, \"area_m2\": number, "
+        "\"area_mode\": \"direct|exterior_walls|interior_walls|windows\", "
+        "\"predefined_thermal_transmittance_id\": number, \"additional_insulation_cm\": number, "
         "\"boundary\": \"outside|unheated|heated|ground\", "
         "\"adjacent_temperature_c\": number, \"u_value\": number, "
         "\"thermal_bridge_u\": number, \"correction_factor\": number}]}],\n"
@@ -1218,7 +1377,7 @@ def _fallback_heatload_model(current_model: str) -> str:
 
 def analyze_plan(username: str, project_id: str, uploads, selected_model: str | None = None) -> dict:
     project = get_project(username, project_id)
-    model_name = (selected_model or project.get("selected_model") or preferred_heatload_model_id()).strip()
+    model_name = resolve_heatload_model_id(selected_model or project.get("selected_model"))
     saved_files, vision_images, text_candidates, processing_notes = _save_plan_uploads(username, project_id, uploads)
     if not vision_images:
         if text_candidates:
