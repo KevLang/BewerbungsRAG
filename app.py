@@ -23,6 +23,7 @@ from src.config import get_settings
 from src.database import get_state, init_db, list_documents
 from src.heizlast import analyze_plan, attach_rag_context, create_project as create_heatload_project
 from src.heizlast import delete_project as delete_heatload_project
+from src.heizlast import get_climate_data as get_heatload_climate_data
 from src.heizlast import get_project as get_heatload_project
 from src.heizlast import list_projects as list_heatload_projects
 from src.heizlast import update_project as update_heatload_project
@@ -495,6 +496,15 @@ def heizlast_create_project(user):
     payload = request.get_json(silent=True) or {}
     title = payload.get("title") or "Neue Heizlastberechnung"
     return jsonify({"project": create_heatload_project(user.username, title)}), 201
+
+
+@app.get("/api/heizlast/climate/<postal_code>")
+@heizlast_required
+def heizlast_climate_data(user, postal_code: str):
+    try:
+        return jsonify({"climate": get_heatload_climate_data(postal_code)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
 
 
 @app.get("/api/heizlast/projects/<project_id>")

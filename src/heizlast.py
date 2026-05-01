@@ -9,6 +9,7 @@ added, and all room results are summed into a printable building report.
 """
 
 import base64
+import csv
 import io
 import json
 import re
@@ -16,6 +17,7 @@ import uuid
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,8 @@ from src.tools import hybrid_search
 
 
 PROJECT_STATE_PREFIX = "heizlast_projects"
+CLIMATE_DATA_FILENAME = "bwp_klimadaten.csv"
+CLIMATE_DATA_SOURCE = "bwp_klimadaten.csv"
 MAX_VISION_PAGES = 24
 MAX_VISION_IMAGE_EDGE_PX = 4200
 MIN_VISION_IMAGE_EDGE_PX = 1400
@@ -42,6 +46,7 @@ MAX_PDF_RENDER_SCALE = 3.0
 VISION_IMAGE_JPEG_QUALITIES = (88, 82, 76, 70, 64, 58, 52, 46)
 GROUND_ANNUAL_VARIATION_FACTOR = 1.45
 ROOM_AREA_PATTERN = re.compile(r"(?P<area>\d{1,3}(?:[.,]\d{1,2})?)\s*m(?:2|²)", re.IGNORECASE)
+POSTAL_CODE_PATTERN = re.compile(r"\b(?P<postal_code>\d{5})\b")
 ROOM_NAME_BLOCKLIST = {
     "garage",
     "garagen",
@@ -91,6 +96,13 @@ DEFAULT_BUILDING = {
     "postal_code": "",
     "city": "",
     "calculation_date": "",
+    "climate_reference_city": "",
+    "climate_zone": "",
+    "climate_altitude_m": None,
+    "heating_period_mean_temperature_c": None,
+    "climate_lat": None,
+    "climate_lon": None,
+    "climate_data_source": "",
     "building_length_m": None,
     "building_width_m": None,
     "building_height_m": None,
@@ -206,6 +218,147 @@ def _optional_float(value: Any) -> float | None:
     if value is None or value == "":
         return None
     return _to_float(value)
+
+
+def _has_value(value: Any) -> bool:
+    return value is not None and str(value).strip() != ""
+
+
+def _normalize_postal_code(value: Any) -> str:
+    match = POSTAL_CODE_PATTERN.search(str(value or ""))
+    return match.group("postal_code") if match else ""
+
+
+def _postal_code_from_values(*values: Any) -> str:
+    for value in values:
+        postal_code = _normalize_postal_code(value)
+        if postal_code:
+            return postal_code
+    return ""
+
+
+def _clean_title_part(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip(" ,;")
+
+
+def _is_default_building_value(building: dict, key: str) -> bool:
+    current = building.get(key)
+    default = DEFAULT_BUILDING.get(key)
+    if current in (None, ""):
+        return True
+    if isinstance(default, (int, float)):
+        return abs(_to_float(current, default) - float(default)) < 0.001
+    return current == default
+
+
+@lru_cache(maxsize=1)
+def _load_climate_data() -> dict[str, dict]:
+    path = get_settings().data_dir / CLIMATE_DATA_FILENAME
+    if not path.exists():
+        return {}
+
+    rows: dict[str, dict] = {}
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle, delimiter=";")
+            for row in reader:
+                postal_code = _normalize_postal_code(row.get("plz"))
+                if not postal_code:
+                    continue
+                rows[postal_code] = {
+                    "postal_code": postal_code,
+                    "city": str(row.get("ort") or "").strip(),
+                    "annual_mean_temperature_c": _optional_float(row.get("jahresmitteltemperatur_c")),
+                    "heating_period_mean_temperature_c": _optional_float(
+                        row.get("heizperiodenmitteltemperatur_c"),
+                    ),
+                    "outside_temperature_c": _optional_float(row.get("norm_aussentemperatur_c")),
+                    "climate_altitude_m": _optional_float(row.get("hoehe_m")),
+                    "climate_zone": str(row.get("klimazone") or "").strip(),
+                    "climate_lat": _optional_float(row.get("lat")),
+                    "climate_lon": _optional_float(row.get("lon")),
+                }
+    except OSError:
+        return {}
+    return rows
+
+
+def _assign_climate_value(building: dict, key: str, value: Any, force: bool) -> None:
+    if value is None or value == "":
+        return
+    if force or not _has_value(building.get(key)) or not building.get("climate_data_source") and _is_default_building_value(building, key):
+        building[key] = value
+
+
+def _apply_climate_data(project: dict, force: bool = False) -> dict | None:
+    building = project.setdefault("building", {})
+    postal_code = _postal_code_from_values(
+        building.get("postal_code"),
+        building.get("address"),
+        building.get("city"),
+        building.get("project_name"),
+        project.get("title"),
+    )
+    if not postal_code:
+        return None
+
+    entry = _load_climate_data().get(postal_code)
+    if not entry:
+        return None
+
+    building["postal_code"] = postal_code
+    if not _has_value(building.get("city")) and entry.get("city"):
+        building["city"] = entry["city"]
+    building["climate_reference_city"] = entry.get("city") or ""
+
+    _assign_climate_value(building, "outside_temperature_c", entry.get("outside_temperature_c"), force)
+    _assign_climate_value(building, "annual_mean_temperature_c", entry.get("annual_mean_temperature_c"), force)
+    _assign_climate_value(
+        building,
+        "heating_period_mean_temperature_c",
+        entry.get("heating_period_mean_temperature_c"),
+        force,
+    )
+    _assign_climate_value(building, "climate_altitude_m", entry.get("climate_altitude_m"), force)
+    _assign_climate_value(building, "climate_zone", entry.get("climate_zone"), force)
+    _assign_climate_value(building, "climate_lat", entry.get("climate_lat"), force)
+    _assign_climate_value(building, "climate_lon", entry.get("climate_lon"), force)
+    building["climate_data_source"] = CLIMATE_DATA_SOURCE
+    return entry
+
+
+def get_climate_data(postal_code: str) -> dict:
+    normalized = _normalize_postal_code(postal_code)
+    if not normalized:
+        raise ValueError("Bitte eine fuenfstellige PLZ angeben.")
+
+    entry = _load_climate_data().get(normalized)
+    if not entry:
+        raise ValueError(f"Keine Klimadaten fuer PLZ {normalized} gefunden.")
+    return deepcopy(entry) | {"climate_data_source": CLIMATE_DATA_SOURCE}
+
+
+def _project_title_from_building(building: dict) -> str:
+    address = _clean_title_part(building.get("address"))
+    postal_code = _normalize_postal_code(building.get("postal_code"))
+    customer = _clean_title_part(building.get("customer"))
+    parts = []
+    if address:
+        parts.append(address)
+    if postal_code and postal_code not in address:
+        parts.append(postal_code)
+    if customer:
+        parts.append(customer)
+    return ", ".join(parts)
+
+
+def _apply_project_title_from_building(project: dict) -> None:
+    building = project.setdefault("building", {})
+    title = _project_title_from_building(building)
+    if not title:
+        return
+    project["title"] = title
+    building["project_name"] = title
 
 
 def _to_int(value: Any, default: int = 0) -> int:
@@ -805,6 +958,24 @@ def update_project(username: str, project_id: str, patch: dict) -> dict:
     incoming["created_at"] = current["created_at"]
     incoming.setdefault("plan_files", current.get("plan_files", []))
     incoming.setdefault("extraction", current.get("extraction", {}))
+    current_building = current.get("building") or {}
+    incoming_building = incoming.get("building") or {}
+    current_postal_code = _postal_code_from_values(
+        current_building.get("postal_code"),
+        current_building.get("address"),
+        current_building.get("city"),
+    )
+    incoming_postal_code = _postal_code_from_values(
+        incoming_building.get("postal_code"),
+        incoming_building.get("address"),
+        incoming_building.get("city"),
+    )
+    _apply_climate_data(incoming, force=bool(incoming_postal_code and incoming_postal_code != current_postal_code))
+    _apply_project_title_from_building(incoming)
+
+    incoming_project_name = _clean_title_part((incoming.get("building") or {}).get("project_name"))
+    if incoming_project_name:
+        incoming["title"] = incoming_project_name
     return _replace_project(username, incoming)
 
 
@@ -1276,6 +1447,8 @@ def _merge_extracted_payloads(project: dict, extracted_payloads: list[dict]) -> 
 
     if rooms:
         merged["rooms"] = rooms
+    _apply_climate_data(merged, force=True)
+    _apply_project_title_from_building(merged)
     return merged, notes
 
 
@@ -1308,7 +1481,7 @@ def _extraction_prompt(
         "Schätze keine Werte, wenn sie nicht im Plan oder Kontext stehen. "
         "Nutze Meter, Quadratmeter, Kubikmeter, Grad Celsius und W/(m2K). "
         "Fuelle, soweit sicher erkennbar, auch die Pflichtfelder der vereinfachten DIN/TS-12831-Heizlast: "
-        "Gebaeudevolumen, Auslegungsinnentemperatur, Auslegungsaußentemperatur oder PLZ, Luftdichtheit, "
+        "Gebaeudevolumen, Norm-Innentemperatur, Norm-Außentemperatur oder PLZ, Luftdichtheit, "
         "Raumtyp, Anzahl Außen-/Innenwaende, Grundflaeche, Raumhoehe, Boden-/Deckenangrenzung und Bauteilflaechen. "
         "Bei M 1:100 gilt: 1 cm im Plan entspricht 1 m real. "
         "Wenn Raumflächen im Plan stehen, übernimm diese bevorzugt. "

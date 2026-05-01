@@ -5,8 +5,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from src.heizlast import MAX_VISION_IMAGE_BYTES, VisionImage, analyze_plan, calculate_project
+from src.heizlast import MAX_VISION_IMAGE_BYTES, VisionImage, analyze_plan, calculate_project, get_climate_data
 from src.heizlast import (
+    _apply_climate_data,
     _merge_extracted_payloads,
     _merge_room_candidates,
     _pil_to_vision_image,
@@ -230,6 +231,77 @@ class HeatLoadCalculationTest(unittest.TestCase):
         merged, _ = _merge_extracted_payloads(project, extracted)
 
         self.assertEqual(merged["title"], "BV Musterweg 4")
+
+    def test_climate_csv_values_are_applied_by_postal_code(self):
+        project = {
+            "building": {
+                "postal_code": "33611",
+                "outside_temperature_c": -13.7,
+                "annual_mean_temperature_c": 8.8,
+            },
+            "rooms": [],
+        }
+
+        entry = _apply_climate_data(project)
+
+        self.assertIsNotNone(entry)
+        self.assertEqual(project["building"]["city"], "Bielefeld")
+        self.assertEqual(project["building"]["outside_temperature_c"], -9.7)
+        self.assertEqual(project["building"]["annual_mean_temperature_c"], 10.2)
+        self.assertEqual(project["building"]["climate_altitude_m"], 105.0)
+        self.assertEqual(project["building"]["climate_zone"], "6")
+
+    def test_climate_lookup_returns_norm_outside_temperature_for_86479(self):
+        climate = get_climate_data("86479")
+
+        self.assertEqual(climate["city"], "Aichen")
+        self.assertEqual(climate["outside_temperature_c"], -13.7)
+        self.assertEqual(climate["annual_mean_temperature_c"], 8.8)
+
+    def test_analysis_climate_values_override_model_temperature(self):
+        project = {
+            "title": "Neue Heizlastberechnung",
+            "building": {"project_name": "Neue Heizlastberechnung"},
+            "rooms": [],
+        }
+        extracted = [
+            {
+                "building": {
+                    "address": "Musterweg 4",
+                    "postal_code": "86479",
+                    "customer": "Musterkunde",
+                    "outside_temperature_c": -16,
+                }
+            }
+        ]
+
+        merged, _ = _merge_extracted_payloads(project, extracted)
+
+        self.assertEqual(merged["building"]["outside_temperature_c"], -13.7)
+        self.assertEqual(merged["building"]["annual_mean_temperature_c"], 8.8)
+
+    def test_analysis_title_uses_address_postal_code_and_customer(self):
+        project = {
+            "title": "Neue Heizlastberechnung",
+            "building": {"project_name": "Neue Heizlastberechnung"},
+            "rooms": [],
+        }
+        extracted = [
+            {
+                "building": {
+                    "address": "Musterweg 4",
+                    "postal_code": "33611",
+                    "customer": "Musterkunde",
+                }
+            }
+        ]
+
+        merged, _ = _merge_extracted_payloads(project, extracted)
+
+        self.assertEqual(merged["title"], "Musterweg 4, 33611, Musterkunde")
+        self.assertEqual(merged["building"]["project_name"], "Musterweg 4, 33611, Musterkunde")
+        self.assertEqual(merged["building"]["outside_temperature_c"], -9.7)
+        self.assertEqual(merged["building"]["annual_mean_temperature_c"], 10.2)
 
     def test_invalid_pdf_returns_readable_error(self):
         with patch("src.heizlast.pdfium.PdfDocument", side_effect=Exception("broken pdf")):

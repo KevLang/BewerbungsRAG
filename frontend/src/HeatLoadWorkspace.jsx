@@ -133,6 +133,46 @@ function fieldNumber(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function normalizedPostalCode(value) {
+  return String(value || "").match(/\b(\d{5})\b/)?.[1] || "";
+}
+
+function cleanProjectTitlePart(value) {
+  return String(value || "").replace(/\s+/g, " ").replace(/^[,;\s]+|[,;\s]+$/g, "");
+}
+
+function projectTitleFromBuilding(building) {
+  const address = cleanProjectTitlePart(building?.address);
+  const postalCode = normalizedPostalCode(building?.postal_code);
+  const customer = cleanProjectTitlePart(building?.customer);
+  return [address, postalCode, customer].filter(Boolean).join(", ");
+}
+
+function withDerivedProjectTitle(project, building) {
+  const title = projectTitleFromBuilding(building);
+  if (!title) {
+    return { ...project, building };
+  }
+  return { ...project, title, building: { ...building, project_name: title } };
+}
+
+function buildingWithClimateData(building, climate) {
+  return {
+    ...building,
+    postal_code: climate.postal_code || building.postal_code,
+    city: climate.city || building.city,
+    climate_reference_city: climate.city || building.climate_reference_city || "",
+    outside_temperature_c: climate.outside_temperature_c,
+    annual_mean_temperature_c: climate.annual_mean_temperature_c,
+    heating_period_mean_temperature_c: climate.heating_period_mean_temperature_c,
+    climate_altitude_m: climate.climate_altitude_m,
+    climate_zone: climate.climate_zone || "",
+    climate_lat: climate.climate_lat,
+    climate_lon: climate.climate_lon,
+    climate_data_source: climate.climate_data_source || "bwp_klimadaten.csv",
+  };
+}
+
 function roomHeatLoadFormula(room) {
   const additional = Number(room.additional_heatup_w || 0);
   if (additional > 0) {
@@ -216,7 +256,7 @@ function BuildingForm({ project, onChange }) {
         <TextField label="Projekt" value={building.project_name} onChange={(value) => update("project_name", value)} />
         <TextField label="Kunde" value={building.customer} onChange={(value) => update("customer", value)} />
         <TextField label="Adresse" value={building.address} onChange={(value) => update("address", value)} />
-        <NumberField label="Außentemperatur" value={building.outside_temperature_c} unit="C" onChange={(value) => update("outside_temperature_c", value)} />
+        <NumberField label="Norm-Außentemperatur" value={building.outside_temperature_c} unit="C" onChange={(value) => update("outside_temperature_c", value)} />
         <NumberField label="Jahresmittel" value={building.annual_mean_temperature_c} unit="C" onChange={(value) => update("annual_mean_temperature_c", value)} />
         <NumberField label="Wärmebrückenzuschlag" value={building.thermal_bridge_u} unit="W/m2K" onChange={(value) => update("thermal_bridge_u", value)} />
         <NumberField label="n50" value={building.n50_h} unit="1/h" onChange={(value) => update("n50_h", value)} />
@@ -236,11 +276,22 @@ function BuildingForm({ project, onChange }) {
   );
 }
 
-function ExtendedBuildingForm({ project, onChange }) {
+function ExtendedBuildingForm({ project, onChange, onPostalCodeLookup }) {
   const building = project.building || {};
 
   function update(key, value) {
-    onChange({ ...project, building: { ...building, [key]: value } });
+    const nextBuilding = { ...building, [key]: value };
+    const nextProject = ["address", "postal_code", "customer"].includes(key)
+      ? withDerivedProjectTitle(project, nextBuilding)
+      : { ...project, building: nextBuilding };
+    onChange(nextProject);
+
+    if (key === "postal_code") {
+      const postalCode = normalizedPostalCode(value);
+      if (postalCode) {
+        onPostalCodeLookup?.(postalCode);
+      }
+    }
   }
 
   return (
@@ -271,9 +322,12 @@ function ExtendedBuildingForm({ project, onChange }) {
         <SelectField label="Bauweise" value={building.construction_type || "massive"} options={CONSTRUCTION_TYPES} onChange={(value) => update("construction_type", value)} />
         <SelectField label="Altersklasse" value={building.age_class || 8} options={AGE_CLASSES} onChange={(value) => update("age_class", fieldNumber(value))} />
         <SelectField label="Luftdichtheit" value={building.air_tightness || 2} options={AIR_TIGHTNESS_OPTIONS} onChange={(value) => update("air_tightness", fieldNumber(value))} />
-        <NumberField label="Standard-Innentemp." value={building.design_inside_temperature_c} unit="C" onChange={(value) => update("design_inside_temperature_c", value)} />
-        <NumberField label="Außentemperatur" value={building.outside_temperature_c} unit="C" onChange={(value) => update("outside_temperature_c", value)} />
+        <NumberField label="Norm-Innentemperatur" value={building.design_inside_temperature_c} unit="C" onChange={(value) => update("design_inside_temperature_c", value)} />
+        <NumberField label="Norm-Außentemperatur" value={building.outside_temperature_c} unit="C" onChange={(value) => update("outside_temperature_c", value)} />
         <NumberField label="Jahresmittel" value={building.annual_mean_temperature_c} unit="C" onChange={(value) => update("annual_mean_temperature_c", value)} />
+        <NumberField label="Heizperiodenmittel" value={building.heating_period_mean_temperature_c} unit="C" onChange={(value) => update("heating_period_mean_temperature_c", value)} />
+        <NumberField label="Höhe Referenzort" value={building.climate_altitude_m} unit="m" onChange={(value) => update("climate_altitude_m", value)} />
+        <TextField label="Klimazone" value={building.climate_zone} onChange={(value) => update("climate_zone", value)} />
         <NumberField label="Wärmebrückenzuschlag" value={building.thermal_bridge_u} unit="W/m2K" onChange={(value) => update("thermal_bridge_u", value)} />
         <NumberField label="Wärmespeicher c_eff" value={building.thermal_capacity_wh_m3k} unit="Wh/m3K" onChange={(value) => update("thermal_capacity_wh_m3k", value)} />
       </HeatSubsection>
@@ -642,13 +696,16 @@ function StructuredCalculationReport({ project }) {
               />
             </div>
             <div className="heat-print-block">
-              <h3>Außentemperaturen</h3>
+              <h3>Klimadaten</h3>
               <FieldTable
                 rows={[
                   ["PLZ/Referenzort", optionalText([building.postal_code, building.city].filter(Boolean).join(" ")), ""],
-                  ["Auslegungsinnentemperatur", optionalNumber(building.design_inside_temperature_c, 1, "C"), "theta_int"],
-                  ["Auslegungsaußentemperatur", optionalNumber(building.outside_temperature_c, 1, "C"), "theta_e"],
+                  ["Norm-Innentemperatur", optionalNumber(building.design_inside_temperature_c, 1, "C"), "theta_int"],
+                  ["Norm-Außentemperatur", optionalNumber(building.outside_temperature_c, 1, "C"), "theta_e"],
                   ["Jahresmittel Außentemperatur", optionalNumber(building.annual_mean_temperature_c, 1, "C"), "theta_e,m"],
+                  ["Heizperiodenmittel", optionalNumber(building.heating_period_mean_temperature_c, 1, "C"), ""],
+                  ["Klimazone", optionalText(building.climate_zone), ""],
+                  ["Höhe Referenzort", optionalNumber(building.climate_altitude_m, 0, "m"), ""],
                 ]}
               />
             </div>
@@ -710,7 +767,7 @@ function StructuredCalculationReport({ project }) {
                   <h3>Lüftung und Randbedingungen</h3>
                   <FieldTable
                     rows={[
-                      ["Auslegungsinnentemperatur", optionalNumber(room.indoor_temperature_c, 1, "C"), "theta_int,i"],
+                      ["Norm-Innentemperatur", optionalNumber(room.indoor_temperature_c, 1, "C"), "theta_int,i"],
                       ["Mindestaußenluftwechsel", optionalNumber(sourceRoom.min_air_change_h, 2, "h-1"), "n_min,i"],
                       ["Mindestaußenluftvolumenstrom", optionalNumber(room.ventilation?.minimum_flow_m3h, 1, "m3/h"), "q_v,min,i"],
                       ["Zuluftvolumenstrom", optionalNumber(sourceRoom.mechanical_supply_m3h, 1, "m3/h"), "q_v,sup,i"],
@@ -941,7 +998,7 @@ function CalculationReport({ project }) {
             <h3>{room.floor ? `${room.floor} - ` : ""}{room.name}</h3>
             <p>
               Raumtemperatur {formatNumber(room.indoor_temperature_c)} C,
-              Außentemperatur {formatNumber(outsideTemperature)} C
+              Norm-Außentemperatur {formatNumber(outsideTemperature)} C
             </p>
             <div className="heat-step-list">
               {(room.components || []).map((component, index) => (
@@ -1123,6 +1180,29 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     }
   }
 
+  async function lookupClimateForPostalCode(postalCode) {
+    const normalized = normalizedPostalCode(postalCode);
+    if (!normalized) {
+      return;
+    }
+    try {
+      const payload = await api.heatLoadClimate(normalized);
+      const climate = payload.climate || {};
+      setProject((currentProject) => {
+        if (!currentProject) {
+          return currentProject;
+        }
+        if (normalizedPostalCode(currentProject.building?.postal_code) !== climate.postal_code) {
+          return currentProject;
+        }
+        const nextBuilding = buildingWithClimateData(currentProject.building || {}, climate);
+        return withDerivedProjectTitle(currentProject, nextBuilding);
+      });
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
   function updateRoom(roomId, nextRoom) {
     setProject({
       ...project,
@@ -1281,7 +1361,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
 
         {project ? (
           <>
-            <ExtendedBuildingForm project={project} onChange={setProject} />
+            <ExtendedBuildingForm project={project} onChange={setProject} onPostalCodeLookup={lookupClimateForPostalCode} />
             <ContextPanel project={project} onChange={setProject} />
 
             <Section

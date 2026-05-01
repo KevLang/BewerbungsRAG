@@ -111,6 +111,7 @@ export const api = {
     request(`/api/heizlast/projects/${projectId}`, {
       method: "DELETE",
     }),
+  heatLoadClimate: (postalCode) => request(`/api/heizlast/climate/${encodeURIComponent(postalCode)}`),
   analyzeHeatLoadPlan: (projectId, files, selectedModel = "") => {
     const formData = new FormData();
     files.forEach((file) => formData.append("files", file));
