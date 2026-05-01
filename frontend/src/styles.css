@@ -1243,7 +1243,7 @@ button:disabled {
   transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
-.heat-file-button:hover {
+.heat-file-button:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 16px 32px rgba(15, 118, 110, 0.24);
   filter: saturate(1.04);
@@ -1252,6 +1252,15 @@ button:disabled {
 .heat-file-button.loading {
   cursor: wait;
   opacity: 0.78;
+}
+
+.heat-file-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.heat-file-button.loading:disabled {
+  cursor: wait;
 }
 
 .heat-file-icon {
@@ -1265,11 +1274,13 @@ button:disabled {
   line-height: 1;
 }
 
-.heat-file-button input {
-  position: absolute;
-  inset: 0;
+.heat-file-input {
+  position: fixed;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
   opacity: 0;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .heat-section {
@@ -1781,48 +1792,76 @@ button:disabled {
 @media print {
   @page {
     size: A4;
-    margin: 12mm;
+    margin: 10mm;
   }
 
+  html,
   body {
     background: #fff;
+    width: auto;
+    min-height: 297mm;
+    color: #111827;
+    font-size: 9pt;
+    line-height: 1.25;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .heat-sidebar,
   .heat-toolbar,
+  .heat-print-area > .heat-section-header,
   .heat-section:not(.heat-print-area),
   .chat-error,
   .error-text {
     display: none !important;
   }
 
+  .heat-shell {
+    min-height: 0;
+    grid-template-columns: 1fr;
+    background: #fff;
+  }
+
   .heat-shell,
   .heat-main {
     display: block;
     padding: 0;
+    margin: 0;
+    background: #fff;
   }
 
   .heat-section {
-    border: 0;
-    box-shadow: none;
-  }
-
-  .heat-print-area {
-    padding: 0;
-  }
-
-  .heat-print-document {
-    gap: 0;
-  }
-
-  .heat-print-page {
-    min-height: auto;
+    display: block;
     padding: 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
+    background: #fff;
+  }
+
+  .heat-print-area {
+    padding: 0;
+    margin: 0;
+  }
+
+  .heat-print-document {
+    display: block;
+    gap: 0;
+    width: 100%;
+  }
+
+  .heat-print-page {
+    display: block;
+    width: 100%;
+    min-height: 277mm;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff;
     break-after: page;
     page-break-after: always;
+    overflow: visible;
   }
 
   .heat-print-page:last-child {
@@ -1831,12 +1870,40 @@ button:disabled {
   }
 
   .heat-cover-page {
-    min-height: 260mm;
+    min-height: 277mm;
+    display: grid;
+    align-content: space-between;
+  }
+
+  .heat-cover-title h1 {
+    font-size: 22pt;
+    line-height: 1.12;
+  }
+
+  .heat-cover-title p,
+  .heat-cover-object p,
+  .heat-disclaimer p,
+  .heat-print-notes p {
+    line-height: 1.35;
+  }
+
+  .heat-print-header {
+    margin-bottom: 5mm;
+    padding-bottom: 3mm;
+    font-size: 8pt;
+  }
+
+  .heat-print-section-title {
+    margin-bottom: 4mm;
+    padding: 2mm 2.5mm;
+    font-size: 8pt;
+    letter-spacing: 0.02em;
   }
 
   .heat-print-grid,
   .heat-print-grid.two {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4mm;
   }
 
   .heat-print-block,
@@ -1844,6 +1911,7 @@ button:disabled {
   .heat-print-result-box {
     break-inside: avoid;
     page-break-inside: avoid;
+    background: #fff;
   }
 
   .heat-print-header,
@@ -1855,17 +1923,114 @@ button:disabled {
     print-color-adjust: exact;
   }
 
+  .heat-print-block {
+    padding: 2.5mm;
+    border-radius: 0;
+    gap: 2mm;
+  }
+
+  .heat-print-block h3 {
+    font-size: 9pt;
+  }
+
+  .heat-print-room-head {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3mm;
+    margin-bottom: 4mm;
+  }
+
+  .heat-print-room-head div {
+    padding: 2mm;
+    border-radius: 0;
+  }
+
+  .heat-print-room-head span,
+  .heat-print-field-row small {
+    font-size: 7pt;
+  }
+
+  .heat-print-result-box {
+    margin-top: 4mm;
+    padding: 2.5mm;
+    border-radius: 0;
+  }
+
+  .heat-print-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    page-break-inside: auto;
+    break-inside: auto;
+  }
+
+  .heat-print-table thead {
+    display: table-header-group;
+  }
+
+  .heat-print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .heat-component-table {
-    font-size: 6.8pt;
+    margin-top: 4mm;
+    font-size: 5.6pt;
+    line-height: 1.12;
+  }
+
+  .heat-room-summary-table {
+    margin-top: 4mm;
+    font-size: 7.5pt;
   }
 
   .heat-print-table th,
   .heat-print-table td {
-    padding: 3px 4px;
+    padding: 1.4mm 1mm;
+    overflow-wrap: anywhere;
+  }
+
+  .heat-component-table th,
+  .heat-component-table td {
+    padding: 1mm 0.7mm;
+  }
+
+  .heat-component-table th:nth-child(1),
+  .heat-component-table td:nth-child(1) {
+    width: 7%;
+  }
+
+  .heat-component-table th:nth-child(2),
+  .heat-component-table td:nth-child(2) {
+    width: 8%;
+  }
+
+  .heat-component-table th:nth-child(8),
+  .heat-component-table td:nth-child(8) {
+    width: 6%;
+  }
+
+  .heat-component-table th:nth-child(14),
+  .heat-component-table td:nth-child(14) {
+    width: 8%;
   }
 
   .heat-print-field-row {
-    grid-template-columns: minmax(100px, 1.3fr) minmax(44px, 0.5fr) minmax(72px, 0.8fr);
-    padding: 3px 0;
+    grid-template-columns: minmax(0, 1.35fr) minmax(18mm, 0.45fr) minmax(28mm, 0.8fr);
+    gap: 2mm;
+    padding: 1.2mm 0;
+    min-height: 0;
+  }
+
+  .heat-print-field-row strong {
+    overflow-wrap: anywhere;
+  }
+
+  .heat-print-notes {
+    border-radius: 0;
+    padding: 2.5mm;
+  }
+
+  .heat-signature-line {
+    margin-top: 14mm;
   }
 }

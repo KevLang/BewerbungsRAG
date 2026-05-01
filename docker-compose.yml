@@ -66,6 +66,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5000}
     volumes:
       - app_data:/app/data
+      - ./data/bwp_klimadaten.csv:/app/data/bwp_klimadaten.csv:ro
 
 volumes:
   postgres_data:

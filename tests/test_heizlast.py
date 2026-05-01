@@ -8,8 +8,10 @@ from PIL import Image
 from src.heizlast import MAX_VISION_IMAGE_BYTES, VisionImage, analyze_plan, calculate_project, get_climate_data
 from src.heizlast import (
     _apply_climate_data,
+    _load_climate_data,
     _merge_extracted_payloads,
     _merge_room_candidates,
+    _normalize_project,
     _pil_to_vision_image,
     _render_pdf,
     _to_float,
@@ -258,6 +260,16 @@ class HeatLoadCalculationTest(unittest.TestCase):
         self.assertEqual(climate["outside_temperature_c"], -13.7)
         self.assertEqual(climate["annual_mean_temperature_c"], 8.8)
 
+    def test_climate_loader_falls_back_when_configured_data_dir_has_no_csv(self):
+        with (
+            patch("src.heizlast.get_settings", return_value=SimpleNamespace(data_dir=Path("missing-data-dir"))),
+            patch("src.heizlast._CLIMATE_DATA_CACHE_SIGNATURE", None),
+            patch("src.heizlast._CLIMATE_DATA_CACHE_ROWS", {}),
+        ):
+            rows = _load_climate_data()
+
+        self.assertEqual(rows["86479"]["outside_temperature_c"], -13.7)
+
     def test_analysis_climate_values_override_model_temperature(self):
         project = {
             "title": "Neue Heizlastberechnung",
@@ -279,6 +291,98 @@ class HeatLoadCalculationTest(unittest.TestCase):
 
         self.assertEqual(merged["building"]["outside_temperature_c"], -13.7)
         self.assertEqual(merged["building"]["annual_mean_temperature_c"], 8.8)
+
+    def test_normalize_project_replaces_stale_ai_climate_value_with_csv(self):
+        project = {
+            "title": "Aichen Test",
+            "building": {
+                "project_name": "Aichen Test",
+                "postal_code": "86479",
+                "outside_temperature_c": -16,
+                "annual_mean_temperature_c": 6.5,
+            },
+            "rooms": [],
+        }
+
+        normalized = _normalize_project(project)
+
+        self.assertEqual(normalized["building"]["outside_temperature_c"], -13.7)
+        self.assertEqual(normalized["building"]["annual_mean_temperature_c"], 8.8)
+        self.assertEqual(normalized["building"]["climate_data_source"], "bwp_klimadaten.csv")
+
+    def test_normalize_project_sorts_rooms_by_floor(self):
+        project = {
+            "title": "Sortierung",
+            "building": {"project_name": "Sortierung"},
+            "rooms": [
+                {"floor": "Dachgeschoss", "name": "Studio"},
+                {"floor": "Erdgeschoss", "name": "Wohnen"},
+                {"floor": "2. OG", "name": "Kind"},
+                {"floor": "Untergeschoss", "name": "Keller"},
+                {"floor": "1. Obergeschoss", "name": "Schlafen"},
+                {"floor": "Nicht zugeordnet", "name": "Reserve"},
+            ],
+        }
+
+        normalized = _normalize_project(project)
+
+        self.assertEqual(
+            [room["name"] for room in normalized["rooms"]],
+            ["Keller", "Wohnen", "Schlafen", "Kind", "Studio", "Reserve"],
+        )
+
+    def test_analysis_climate_csv_values_override_model_managed_fields(self):
+        project = {
+            "title": "Neue Heizlastberechnung",
+            "building": {"project_name": "Neue Heizlastberechnung"},
+            "rooms": [],
+        }
+        extracted = [
+            {
+                "building": {
+                    "postal_code": "33611",
+                    "city": "Falscher Ort",
+                    "outside_temperature_c": -16,
+                    "annual_mean_temperature_c": 6.5,
+                    "heating_period_mean_temperature_c": 4.2,
+                    "climate_zone": "AI",
+                }
+            }
+        ]
+
+        merged, _ = _merge_extracted_payloads(project, extracted)
+
+        self.assertEqual(merged["building"]["city"], "Bielefeld")
+        self.assertEqual(merged["building"]["outside_temperature_c"], -9.7)
+        self.assertEqual(merged["building"]["annual_mean_temperature_c"], 10.2)
+        self.assertEqual(merged["building"]["heating_period_mean_temperature_c"], 4.2)
+        self.assertEqual(merged["building"]["climate_zone"], "6")
+
+    def test_analysis_keeps_model_climate_values_without_csv_match(self):
+        project = {
+            "title": "Neue Heizlastberechnung",
+            "building": {"project_name": "Neue Heizlastberechnung"},
+            "rooms": [],
+        }
+        extracted = [
+            {
+                "building": {
+                    "postal_code": "00000",
+                    "city": "Planstadt",
+                    "outside_temperature_c": -16,
+                    "annual_mean_temperature_c": 6.5,
+                    "climate_zone": "AI",
+                }
+            }
+        ]
+
+        with patch("src.heizlast._load_climate_data", return_value={}):
+            merged, _ = _merge_extracted_payloads(project, extracted)
+
+        self.assertEqual(merged["building"]["city"], "Planstadt")
+        self.assertEqual(merged["building"]["outside_temperature_c"], -16)
+        self.assertEqual(merged["building"]["annual_mean_temperature_c"], 6.5)
+        self.assertEqual(merged["building"]["climate_zone"], "AI")
 
     def test_analysis_title_uses_address_postal_code_and_customer(self):
         project = {

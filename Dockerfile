@@ -25,6 +25,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py ./
 COPY src ./src
 COPY deploy ./deploy
+COPY data/bwp_klimadaten.csv ./default_data/bwp_klimadaten.csv
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 
 RUN mkdir -p /app/data

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 
 const COMPONENT_TYPES = ["AW", "AF", "AT", "DA", "DE", "FB", "BE", "IW", "IT"];
@@ -1046,6 +1046,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
   const [selectedModel, setSelectedModel] = useState("");
   const [modelsLoading, setModelsLoading] = useState(true);
   const [error, setError] = useState("");
+  const planFileInputRef = useRef(null);
 
   const roomResults = useMemo(() => {
     const results = project?.calculation?.rooms || [];
@@ -1123,21 +1124,29 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     applyProject(payload.project);
   }
 
-  async function saveProject() {
+  async function persistProject({ reloadList = true } = {}) {
     if (!project) {
-      return;
+      return null;
     }
     setSaving(true);
     setError("");
     try {
       const payload = await api.updateHeatLoadProject(project.id, project);
       applyProject(payload.project);
-      await loadProjects(payload.project.id);
+      if (reloadList) {
+        await loadProjects(payload.project.id);
+      }
+      return payload.project;
     } catch (requestError) {
       setError(requestError.message);
+      return null;
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveProject() {
+    await persistProject();
   }
 
   async function deleteProject() {
@@ -1178,6 +1187,19 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     } finally {
       setUploading(false);
     }
+  }
+
+  function openPlanUpload() {
+    if (uploading || !project) {
+      return;
+    }
+    planFileInputRef.current?.click();
+  }
+
+  function handlePlanFileChange(event) {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    analyzePlan(files);
   }
 
   async function lookupClimateForPostalCode(postalCode) {
@@ -1252,17 +1274,25 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
     }
   }
 
-  function printCalculation() {
+  async function printCalculation() {
+    if (!project || saving) {
+      return;
+    }
+    const printableProject = await persistProject({ reloadList: false });
+    if (!printableProject) {
+      return;
+    }
+
     const previousTitle = document.title;
-    const projectName = printFilePart(project?.title || project?.building?.project_name, "Projekt");
-    const modelName = printFilePart(selectedModel || project?.selected_model, "Modell");
+    const projectName = printFilePart(printableProject.title || printableProject.building?.project_name, "Projekt");
+    const modelName = printFilePart(selectedModel || printableProject.selected_model, "Modell");
     document.title = `Hwb${projectName}${modelName}${printDateStamp()}`;
 
     const restoreTitle = () => {
       document.title = previousTitle;
     };
     window.addEventListener("afterprint", restoreTitle, { once: true });
-    window.print();
+    window.setTimeout(() => window.print(), 0);
   }
 
   return (
@@ -1327,18 +1357,24 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
                 {!modelOptions.length && selectedModel ? <option value={selectedModel}>{selectedModel}</option> : null}
               </select>
             </label>
-            <label className={`heat-file-button${uploading ? " loading" : ""}`}>
+            <button
+              type="button"
+              className={`heat-file-button${uploading ? " loading" : ""}`}
+              onClick={openPlanUpload}
+              disabled={uploading || !project}
+            >
               <span className="heat-file-icon" aria-hidden="true">{uploading ? "..." : "PDF"}</span>
               <span>{uploading ? "Analyse läuft..." : "Bauplan analysieren"}</span>
-              <input
-                type="file"
-                multiple
-                accept=".pdf,.png,.jpg,.jpeg,.webp"
-                disabled={uploading || !project}
-                onChange={(event) => analyzePlan(event.target.files || [])}
-              />
-            </label>
-            <button type="button" onClick={printCalculation} disabled={!project}>
+            </button>
+            <input
+              ref={planFileInputRef}
+              className="heat-file-input"
+              type="file"
+              multiple
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              onChange={handlePlanFileChange}
+            />
+            <button type="button" onClick={printCalculation} disabled={!project || saving}>
               Berechnung drucken
             </button>
             <button type="button" onClick={saveProject} disabled={!project || saving}>

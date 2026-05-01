@@ -17,7 +17,6 @@ import uuid
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +35,22 @@ from src.tools import hybrid_search
 PROJECT_STATE_PREFIX = "heizlast_projects"
 CLIMATE_DATA_FILENAME = "bwp_klimadaten.csv"
 CLIMATE_DATA_SOURCE = "bwp_klimadaten.csv"
+CLIMATE_DATA_IMAGE_DIR = "default_data"
+CLIMATE_CSV_MANAGED_FIELDS = {
+    "city",
+    "climate_reference_city",
+    "outside_temperature_c",
+    "annual_mean_temperature_c",
+    "heating_period_mean_temperature_c",
+    "climate_altitude_m",
+    "climate_zone",
+    "climate_lat",
+    "climate_lon",
+    "climate_data_source",
+}
+CLIMATE_AI_FALLBACK_FIELDS = CLIMATE_CSV_MANAGED_FIELDS - {"climate_data_source"}
+_CLIMATE_DATA_CACHE_SIGNATURE: tuple[str, int, int] | None = None
+_CLIMATE_DATA_CACHE_ROWS: dict[str, dict] = {}
 MAX_VISION_PAGES = 24
 MAX_VISION_IMAGE_EDGE_PX = 4200
 MIN_VISION_IMAGE_EDGE_PX = 1400
@@ -68,6 +83,7 @@ FLOOR_LABELS = {
     "obergeschoss": "Obergeschoss",
     "dachgeschoss": "Dachgeschoss",
 }
+UNKNOWN_FLOOR_SORT_ORDER = 10_000
 
 
 @dataclass(frozen=True)
@@ -251,11 +267,43 @@ def _is_default_building_value(building: dict, key: str) -> bool:
     return current == default
 
 
-@lru_cache(maxsize=1)
+def _climate_data_path() -> Path | None:
+    app_root = Path(__file__).resolve().parents[1]
+    candidates = [
+        get_settings().data_dir / CLIMATE_DATA_FILENAME,
+        app_root / "data" / CLIMATE_DATA_FILENAME,
+        app_root / CLIMATE_DATA_IMAGE_DIR / CLIMATE_DATA_FILENAME,
+    ]
+    seen: set[Path] = set()
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if resolved.exists():
+            return resolved
+    return None
+
+
 def _load_climate_data() -> dict[str, dict]:
-    path = get_settings().data_dir / CLIMATE_DATA_FILENAME
-    if not path.exists():
+    global _CLIMATE_DATA_CACHE_ROWS, _CLIMATE_DATA_CACHE_SIGNATURE
+
+    path = _climate_data_path()
+    if path is None:
+        _CLIMATE_DATA_CACHE_SIGNATURE = None
+        _CLIMATE_DATA_CACHE_ROWS = {}
         return {}
+
+    try:
+        stat = path.stat()
+    except OSError:
+        _CLIMATE_DATA_CACHE_SIGNATURE = None
+        _CLIMATE_DATA_CACHE_ROWS = {}
+        return {}
+
+    signature = (str(path), stat.st_mtime_ns, stat.st_size)
+    if _CLIMATE_DATA_CACHE_SIGNATURE == signature:
+        return _CLIMATE_DATA_CACHE_ROWS
 
     rows: dict[str, dict] = {}
     try:
@@ -279,14 +327,32 @@ def _load_climate_data() -> dict[str, dict]:
                     "climate_lon": _optional_float(row.get("lon")),
                 }
     except OSError:
+        _CLIMATE_DATA_CACHE_SIGNATURE = None
+        _CLIMATE_DATA_CACHE_ROWS = {}
         return {}
+    _CLIMATE_DATA_CACHE_SIGNATURE = signature
+    _CLIMATE_DATA_CACHE_ROWS = rows
     return rows
+
+
+def _climate_entry_value(entry: dict | None, key: str) -> Any:
+    if not entry:
+        return None
+    if key == "climate_reference_city":
+        return entry.get("city")
+    if key == "climate_data_source":
+        return CLIMATE_DATA_SOURCE
+    return entry.get(key)
 
 
 def _assign_climate_value(building: dict, key: str, value: Any, force: bool) -> None:
     if value is None or value == "":
         return
-    if force or not _has_value(building.get(key)) or not building.get("climate_data_source") and _is_default_building_value(building, key):
+    if (
+        force
+        or not _has_value(building.get(key))
+        or (not building.get("climate_data_source") and _is_default_building_value(building, key))
+    ):
         building[key] = value
 
 
@@ -307,7 +373,7 @@ def _apply_climate_data(project: dict, force: bool = False) -> dict | None:
         return None
 
     building["postal_code"] = postal_code
-    if not _has_value(building.get("city")) and entry.get("city"):
+    if (force or not _has_value(building.get("city"))) and entry.get("city"):
         building["city"] = entry["city"]
     building["climate_reference_city"] = entry.get("city") or ""
 
@@ -325,6 +391,19 @@ def _apply_climate_data(project: dict, force: bool = False) -> dict | None:
     _assign_climate_value(building, "climate_lon", entry.get("climate_lon"), force)
     building["climate_data_source"] = CLIMATE_DATA_SOURCE
     return entry
+
+
+def _apply_extracted_climate_fallbacks(
+    building: dict,
+    climate_entry: dict | None,
+    extracted_climate_values: dict[str, Any],
+) -> None:
+    for key, value in extracted_climate_values.items():
+        if key not in CLIMATE_AI_FALLBACK_FIELDS or value in (None, ""):
+            continue
+        csv_value = _climate_entry_value(climate_entry, key)
+        if csv_value is None or csv_value == "":
+            building[key] = value
 
 
 def get_climate_data(postal_code: str) -> dict:
@@ -419,6 +498,44 @@ def _normalized_name(value: Any) -> str:
     text = str(value or "").strip().lower()
     text = text.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def _floor_sort_order(value: Any) -> int:
+    floor = _normalized_name(value)
+    if not floor:
+        return UNKNOWN_FLOOR_SORT_ORDER
+
+    basement_match = re.search(r"\b(\d+)\s*(?:ug|untergeschoss|kellergeschoss|kg)\b", floor)
+    if basement_match:
+        return -int(basement_match.group(1))
+    if floor in {"ug", "kg"} or "untergeschoss" in floor or "kellergeschoss" in floor or "keller" in floor:
+        return -1
+
+    if floor == "eg" or "erdgeschoss" in floor:
+        return 0
+
+    upper_match = re.search(r"\b(\d+)\s*(?:og|obergeschoss)\b", floor)
+    if upper_match:
+        return int(upper_match.group(1))
+    if floor == "og" or "obergeschoss" in floor:
+        return 1
+
+    if floor == "sg" or "staffelgeschoss" in floor:
+        return 800
+    if floor == "dg" or "dachgeschoss" in floor:
+        return 900
+
+    return UNKNOWN_FLOOR_SORT_ORDER
+
+
+def _sort_rooms_by_floor(rooms: list[dict]) -> list[dict]:
+    return [
+        room
+        for _, room in sorted(
+            enumerate(rooms),
+            key=lambda indexed_room: (_floor_sort_order(indexed_room[1].get("floor")), indexed_room[0]),
+        )
+    ]
 
 
 def _is_excluded_room_name(name: Any) -> bool:
@@ -615,6 +732,7 @@ def _normalize_project(project: dict) -> dict:
     project = dict(project or {})
     building = deepcopy(DEFAULT_BUILDING)
     building.update(project.get("building") or {})
+    rooms = [_normalize_room(room, building) for room in project.get("rooms", []) if isinstance(room, dict)]
 
     normalized = {
         "id": project.get("id") or _new_id("hl"),
@@ -623,13 +741,14 @@ def _normalize_project(project: dict) -> dict:
         "created_at": project.get("created_at") or _now(),
         "updated_at": project.get("updated_at") or _now(),
         "building": building,
-        "rooms": [_normalize_room(room, building) for room in project.get("rooms", []) if isinstance(room, dict)],
+        "rooms": _sort_rooms_by_floor(rooms),
         "manual_context": str(project.get("manual_context") or ""),
         "rag_context": str(project.get("rag_context") or ""),
         "selected_model": str(project.get("selected_model") or ""),
         "plan_files": list(project.get("plan_files") or []),
         "extraction": project.get("extraction") or {"status": "empty", "raw_text": "", "notes": []},
     }
+    _apply_climate_data(normalized, force=True)
     normalized["calculation"] = calculate_project(normalized)
     return normalized
 
@@ -958,19 +1077,7 @@ def update_project(username: str, project_id: str, patch: dict) -> dict:
     incoming["created_at"] = current["created_at"]
     incoming.setdefault("plan_files", current.get("plan_files", []))
     incoming.setdefault("extraction", current.get("extraction", {}))
-    current_building = current.get("building") or {}
-    incoming_building = incoming.get("building") or {}
-    current_postal_code = _postal_code_from_values(
-        current_building.get("postal_code"),
-        current_building.get("address"),
-        current_building.get("city"),
-    )
-    incoming_postal_code = _postal_code_from_values(
-        incoming_building.get("postal_code"),
-        incoming_building.get("address"),
-        incoming_building.get("city"),
-    )
-    _apply_climate_data(incoming, force=bool(incoming_postal_code and incoming_postal_code != current_postal_code))
+    _apply_climate_data(incoming, force=True)
     _apply_project_title_from_building(incoming)
 
     incoming_project_name = _clean_title_part((incoming.get("building") or {}).get("project_name"))
@@ -1425,6 +1532,7 @@ def _merge_extracted_payloads(project: dict, extracted_payloads: list[dict]) -> 
     merged = deepcopy(project)
     rooms: list[dict] = []
     notes: list[str] = []
+    extracted_climate_values: dict[str, Any] = {}
 
     for extracted in extracted_payloads:
         title = _extracted_project_title(extracted)
@@ -1434,7 +1542,11 @@ def _merge_extracted_payloads(project: dict, extracted_payloads: list[dict]) -> 
         building = extracted.get("building")
         if isinstance(building, dict):
             for key, value in building.items():
-                if value not in (None, ""):
+                if value in (None, ""):
+                    continue
+                if key in CLIMATE_CSV_MANAGED_FIELDS:
+                    extracted_climate_values[key] = value
+                else:
                     merged["building"][key] = value
 
         extracted_rooms = extracted.get("rooms")
@@ -1447,7 +1559,8 @@ def _merge_extracted_payloads(project: dict, extracted_payloads: list[dict]) -> 
 
     if rooms:
         merged["rooms"] = rooms
-    _apply_climate_data(merged, force=True)
+    climate_entry = _apply_climate_data(merged, force=True)
+    _apply_extracted_climate_fallbacks(merged["building"], climate_entry, extracted_climate_values)
     _apply_project_title_from_building(merged)
     return merged, notes
 
@@ -1483,6 +1596,9 @@ def _extraction_prompt(
         "Fuelle, soweit sicher erkennbar, auch die Pflichtfelder der vereinfachten DIN/TS-12831-Heizlast: "
         "Gebaeudevolumen, Norm-Innentemperatur, Norm-Außentemperatur oder PLZ, Luftdichtheit, "
         "Raumtyp, Anzahl Außen-/Innenwaende, Grundflaeche, Raumhoehe, Boden-/Deckenangrenzung und Bauteilflaechen. "
+        "Fuer PLZ-bezogene Klimadaten hat bwp_klimadaten.csv Vorrang; extrahiere dafuer vor allem die PLZ. "
+        "Gib Klimadatenfelder wie Ort/Referenzort, Norm-Aussentemperatur, Jahresmittel, Heizperiodenmittel, "
+        "Hoehe, Klimazone und Koordinaten nur aus, wenn sie ohne CSV-Treffer aus Plan oder Kontext hervorgehen. "
         "Bei M 1:100 gilt: 1 cm im Plan entspricht 1 m real. "
         "Wenn Raumflächen im Plan stehen, übernimm diese bevorzugt. "
         "Wenn nur Maßketten erkennbar sind, nutze sie zur Flächenermittlung. "
