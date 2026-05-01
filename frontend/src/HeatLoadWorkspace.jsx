@@ -657,7 +657,7 @@ export function HeatLoadWorkspace({ user, profile, onLogout }) {
             </label>
             <label className={`heat-file-button${uploading ? " loading" : ""}`}>
               <span className="heat-file-icon" aria-hidden="true">{uploading ? "..." : "PDF"}</span>
-              <span>{uploading ? "Analyse läuft..." : "Bauplan einlesen"}</span>
+              <span>{uploading ? "Analyse läuft..." : "Bauplan analysieren"}</span>
               <input
                 type="file"
                 multiple

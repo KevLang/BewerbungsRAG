@@ -1074,6 +1074,17 @@ def _extract_json_object(raw: str) -> dict:
     return {}
 
 
+def _extracted_project_title(extracted: dict) -> str:
+    title = str(extracted.get("title") or "").strip()
+    if title:
+        return title
+
+    building = extracted.get("building")
+    if isinstance(building, dict):
+        return str(building.get("project_name") or "").strip()
+    return ""
+
+
 def _vision_batches(images: list[VisionImage]) -> list[list[VisionImage]]:
     batches: list[list[VisionImage]] = []
     current: list[VisionImage] = []
@@ -1101,7 +1112,7 @@ def _merge_extracted_payloads(project: dict, extracted_payloads: list[dict]) -> 
     notes: list[str] = []
 
     for extracted in extracted_payloads:
-        title = str(extracted.get("title") or "").strip()
+        title = _extracted_project_title(extracted)
         if title:
             merged["title"] = title
 

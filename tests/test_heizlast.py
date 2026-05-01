@@ -6,7 +6,14 @@ from unittest.mock import patch
 from PIL import Image
 
 from src.heizlast import MAX_VISION_IMAGE_BYTES, VisionImage, analyze_plan, calculate_project
-from src.heizlast import _merge_room_candidates, _pil_to_vision_image, _render_pdf, _to_float, _vision_batches
+from src.heizlast import (
+    _merge_extracted_payloads,
+    _merge_room_candidates,
+    _pil_to_vision_image,
+    _render_pdf,
+    _to_float,
+    _vision_batches,
+)
 from src.mammouth import MammouthAPIError
 
 
@@ -211,6 +218,18 @@ class HeatLoadCalculationTest(unittest.TestCase):
         self.assertEqual(merged["rooms"][0]["name"], "Essen/Wohnen")
         self.assertGreater(len(merged["rooms"][0]["components"]), 0)
         self.assertTrue(any("PDF-Textlayer" in note for note in notes))
+
+    def test_analysis_project_name_updates_visible_project_title(self):
+        project = {
+            "title": "Neue Heizlastberechnung",
+            "building": {"project_name": "Neue Heizlastberechnung"},
+            "rooms": [],
+        }
+        extracted = [{"building": {"project_name": "BV Musterweg 4"}}]
+
+        merged, _ = _merge_extracted_payloads(project, extracted)
+
+        self.assertEqual(merged["title"], "BV Musterweg 4")
 
     def test_invalid_pdf_returns_readable_error(self):
         with patch("src.heizlast.pdfium.PdfDocument", side_effect=Exception("broken pdf")):
